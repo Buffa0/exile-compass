@@ -25,7 +25,8 @@ Created by [**Buffa0**](https://github.com/Buffa0)
 | 🎯 **Next steps** | One short list, each line explained: the next passive, the item worth swapping first, and what your guide says is missing. Total DPS below it. |
 | ⚖️ **Compare items** | Hover an item in the game, press `Ctrl+C`. See what changes (damage, survivability, resistances, Spirit) and get a quick verdict. |
 | 📖 **Follows your guide** | Reads Maxroll `.build` files, so the checklist matches the guide you are playing. |
-| 🧙 **Minion and attack builds** | Minion builds are measured on the minions you have. Other builds use PoB's *Full DPS* for the skills you mark in PoB, or the main skill. |
+| 🧙 **Minion and attack builds** | Minion builds are measured on the minions you have. For other builds, tick the skills you use together under *Choose skills for Full DPS* on the Character tab. Nothing is changed in Path of Building. |
+| 🔄 **No need to open PoB** | Exile Compass fetches your character itself and renews the saved login when it expires (see Privacy). An *Open PoB2* button is there when you do want PoB. |
 | 🛡️ **Character** | Resistances (colour-coded by how far from the cap), DPS per minion or skill, Spirit overview with skeleton suggestions, stats. |
 | 🧰 **Gear** | To-do list, slots to upgrade next with a Trade button, next passives (guide order next to PoB's own calculation), what to look for on each slot. |
 
@@ -79,6 +80,8 @@ No guide? You still get resistance advice, item comparison, DPS and PoB's passiv
 ## 🔒 Privacy
 
 Exile Compass talks to pathofexile.com only through the login Path of Building already saved, to fetch your character. Settings and a log stay in its own folder. Nothing is sent anywhere else.
+
+**Login renewal:** the saved login expires after some hours. When that happens, and Path of Building is closed, Exile Compass renews it the same way PoB does and writes the new values into PoB's `Settings.xml`. A copy of the previous file is kept as `Settings.xml.exile-compass.bak`. If renewing does not work, you are asked to log in again in PoB.
 
 ## 🛠️ Development
 

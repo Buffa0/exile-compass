@@ -6,7 +6,7 @@ function Invoke-App([string]$call, [string]$arg = '') {
   # runs in its own process with a time limit, so that a fault cannot make the test hang
   $out = Join-Path $env:TEMP "gv-test-$([guid]::NewGuid().ToString('N')).txt"
   $argText = ($arg -replace '"', '\"')
-  $proc = Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'gearvag.ps1')`"", '-TestCall', $call, '-TestArg', "`"$argText`"", '-TestFixture', "`"$(Join-Path $PSScriptRoot 'fixtures')`""
+  $proc = Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'gearvag.ps1')`"", '-TestCall', "`"$call`"", '-TestArg', "`"$argText`"", '-TestFixture', "`"$(Join-Path $PSScriptRoot 'fixtures')`""
   if (-not $proc.WaitForExit(90000)) { Stop-Process -Id $proc.Id -Force; "TIMEOUT after 90 s" ; return }
   if (Test-Path $out) { ((Get-Content $out -Raw -Encoding UTF8) -replace "\r", ""); Remove-Item $out -Force }
 }
@@ -108,5 +108,40 @@ $full = Invoke-App "Load=$marked|0|000|0;Attack=" ''
 Assert-Lines 'Skills marked: Full DPS total' $full '^ATTACK\tfull\t[1-9]\d*$'
 Assert-Lines 'Skills marked: one row per skill' $full '^SKILL\t.+\t[1-9]\d*$'
 Remove-Item $marked -Force -ErrorAction SilentlyContinue
+# ---- Task 9: choose the Full DPS skills in the program ----
+$list = Invoke-App 'SkillList' ''
+Assert-Lines 'SkillList lists the real skills' $list '^SKILLGROUP\t.+\t[01]$'
+$pick = (($list -split "`n" | Where-Object { $_ -match '^SKILLGROUP\t' })[0] -split "`t")[1]
+$one = Invoke-App "SetFullDps=$pick;Attack=" ''
+Assert-Lines 'Picking one skill gives Full DPS' $one '^ATTACK\tfull\t[1-9]\d*$'
+Assert-Lines 'Picking one skill: only that skill is listed' $one "^SKILL\t$([regex]::Escape($pick))( x\d+)?\t"
+$none = Invoke-App "SetFullDps=-;Attack=" ''
+Assert-Lines 'Picking no skill falls back to the main skill' $none '^ATTACK\tmain\t'
+# ---- Task 10: renew the saved login without opening PoB (against a local fake token service, never the real one) ----
+$settings = Join-Path $env:TEMP 'gv-settings.xml'
+Remove-Item "$settings*" -Force -ErrorAction SilentlyContinue
+[IO.File]::WriteAllText($settings, '<PathOfBuilding><Misc lastToken="oldtoken" lastRefreshToken="oldrefresh" tokenExpiry="100" other="keep"/></PathOfBuilding>', (New-Object Text.UTF8Encoding $false))
+$port = 18000 + (Get-Random -Maximum 1000)
+$server = Start-Job -ArgumentList $port -ScriptBlock {
+  param($p)
+  $l = New-Object Net.HttpListener; $l.Prefixes.Add("http://127.0.0.1:$p/"); $l.Start()
+  $c = $l.GetContext()
+  $sent = (New-Object IO.StreamReader $c.Request.InputStream).ReadToEnd()
+  $bytes = [Text.Encoding]::UTF8.GetBytes('{"access_token":"newtoken","refresh_token":"newrefresh","expires_in":36000}')
+  $c.Response.ContentType = 'application/json'; $c.Response.OutputStream.Write($bytes, 0, $bytes.Length); $c.Response.Close(); $l.Stop()
+  $sent
+}
+Start-Sleep -Seconds 2
+$renew = Invoke-App 'Refresh' "$settings|http://127.0.0.1:$port/"
+Assert-Lines 'Refresh renews the login' $renew '^ok$'
+$after = [IO.File]::ReadAllText($settings)
+Assert-Lines 'Refresh saves the new access token' $after 'lastToken="newtoken"'
+Assert-Lines 'Refresh saves the new refresh token' $after 'lastRefreshToken="newrefresh"'
+Assert-NoLines 'Refresh sets a new expiry' $after 'tokenExpiry="100"'
+Assert-Lines 'Refresh leaves other settings alone' $after 'other="keep"'
+Assert-Lines 'Refresh keeps a copy of the old file' ([IO.File]::ReadAllText("$settings.exile-compass.bak")) 'lastToken="oldtoken"'
+$sentBody = (Receive-Job $server -Wait -AutoRemoveJob) -join ''
+Assert-Lines 'Refresh asks for the token the way PoB does' $sentBody '^client_id=pob&grant_type=refresh_token&refresh_token=oldrefresh$'
+Remove-Item "$settings*" -Force -ErrorAction SilentlyContinue
 "`n$script:pass PASS, $script:fail FAIL"
 if ($script:fail) { exit 1 }

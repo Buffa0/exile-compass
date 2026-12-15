@@ -169,6 +169,47 @@ local function apiGet(token, endpoint)
   return (assert(require("dkjson").decode(table.concat(body)), "Could not parse the answer."))
 end
 
+-- Renews the saved login the same way PoB does (refresh token), and saves the new values in PoB's Settings.xml, so you do not
+-- have to open PoB. Only called when the login has expired and PoB is not running. A copy of the old file is kept next to it.
+-- arg: line 1 = Settings.xml, line 2 (only for tests) = address of the token service
+function Refresh(args)
+  local settingsFile, url = args:match("([^\n]*)\n?([^\n]*)")
+  if url == "" then url = "https://www.pathofexile.com/oauth/token" end
+  local f = assert(io.open(settingsFile, "r"), "PoB2 has no settings yet. Log in to PoB2 first.")
+  local text = f:read("*a"); f:close()
+  local refresh = text:match('lastRefreshToken="([^"]+)"')
+  if not refresh or refresh == "nil" or not text:match('lastToken="[^"]*"') or not text:match('tokenExpiry="[^"]*"') then
+    error("There is no saved login. Open PoB2, go to Import/Export Build and log in once.", 0)
+  end
+  -- the old token stops working when a new one is issued, so make sure the file can be written first
+  local probe = io.open(settingsFile, "a")
+  if not probe then error("Cannot write PoB2's settings file.", 0) end
+  probe:close()
+  local curl = require("lcurl.safe")
+  local body = {}
+  local easy = curl.easy()
+  easy:setopt_url(url)
+  easy:setopt_postfields("client_id=pob&grant_type=refresh_token&refresh_token=" .. refresh)
+  easy:setopt(curl.OPT_USERAGENT, "Path of Building/" .. tostring(launch.versionNumber))
+  easy:setopt(curl.OPT_TIMEOUT, 20)
+  easy:setopt_writefunction(function(d) body[#body + 1] = d return true end)
+  local _, err = easy:perform()
+  local code = easy:getinfo(curl.INFO_RESPONSE_CODE)
+  easy:close()
+  if err then error("No contact with pathofexile.com: " .. err:msg(), 0) end
+  if code ~= 200 then error("pathofexile.com did not accept the saved login (" .. tostring(code) .. "). Open PoB2 and log in again.", 0) end
+  local data = require("dkjson").decode(table.concat(body))
+  if type(data) ~= "table" or not data.access_token or not data.refresh_token or not data.expires_in then error("Unexpected answer when renewing the login.", 0) end
+  local bak = io.open(settingsFile .. ".exile-compass.bak", "w")
+  if bak then bak:write(text); bak:close() end
+  local function set(t, key, value) return (t:gsub(key .. '="[^"]*"', function() return key .. '="' .. value .. '"' end, 1)) end
+  text = set(text, "lastToken", data.access_token)
+  text = set(text, "lastRefreshToken", data.refresh_token)
+  text = set(text, "tokenExpiry", tostring(os.time() + data.expires_in))
+  local out = assert(io.open(settingsFile, "w"), "Cannot write PoB2's settings file.")
+  out:write(text); out:close()
+  return "ok"
+end
 -- the account's characters; current = the one you played last. arg: PoB's Settings.xml
 function Chars(settingsFile)
   local f = assert(io.open(settingsFile, "r"), "PoB2 has no settings yet. Log in to PoB2 first.")
@@ -899,6 +940,30 @@ function NextPassives(path)
   return table.concat(out, "\n")
 end
 
+-- Which skills count in Full DPS. "SkillList" lists the real skills (SKILLGROUP<tab>label<tab>1 if counted). "SetFullDps" takes one
+-- skill label per line and counts exactly those, in memory only (the build file is never changed). "*" goes back to PoB's own marks.
+local fullPick
+local function realSkill(group, label)
+  return group.enabled and label ~= "Thorns" and label ~= "Raise Shield" and label ~= "<No active skills>" and label ~= ""
+end
+function SkillList()
+  local out = {}
+  for i, group in ipairs(build.skillsTab.socketGroupList) do
+    local label = StripEscapes(tostring(group.displayLabel or ""))
+    if realSkill(group, label) then out[#out + 1] = row("SKILLGROUP", label, group.includeInFullDPS and 1 or 0) end
+  end
+  return table.concat(out, "\n")
+end
+function SetFullDps(args)
+  if args == "*" then fullPick = nil; return "ok" end
+  fullPick = {}
+  for line in (args .. "\n"):gmatch("([^\n]*)\n") do if line ~= "" and line ~= "-" then fullPick[line] = true end end
+  for _, group in ipairs(build.skillsTab.socketGroupList) do
+    group.includeInFullDPS = fullPick[StripEscapes(tostring(group.displayLabel or ""))] == true
+  end
+  recalc()
+  return "ok"
+end
 -- DPS for attack builds. Lines: "ATTACK<tab>full<tab>total" + "SKILL<tab>name<tab>dps" per marked skill (skills marked
 -- "Include in Full DPS" in PoB), or "ATTACK<tab>main<tab>dps<tab>skill name" when nothing is marked.
 function Attack()

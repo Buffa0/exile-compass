@@ -507,6 +507,16 @@ function Update-Auto($mine, $spirit, $used) {
   }
   Send-Counts
 }
+# the profile remembers which skills count in Full DPS ("-" = none, empty = Path of Building's own marks)
+function Apply-FullDps {
+  $v = Read-Value 'fulldps.txt'
+  if ($v -ne '') { [void][Lua]::Call('SetFullDps', ($v -split ';') -join "`n") }
+}
+function Set-FullDps {
+  $names = @($script:fullBoxes | Where-Object { $_.IsChecked } | ForEach-Object { [string]$_.Content })
+  Save-Value 'fulldps.txt' $(if ($names.Count) { $names -join ';' } else { '-' })
+  Apply-FullDps; Clear-Cache; $script:fullOpen = $true; Show-Character
+}
 # DPS for builds without minions: the skills marked "Include in Full DPS" in PoB, or else the main skill
 function Get-AttackDps {
   $r = @{ mode = ''; total = 0; name = ''; rows = @() }
@@ -540,8 +550,23 @@ function Add-AttackDps {
     [Windows.Controls.Grid]::SetColumnSpan($back, 2); Add-Cell $g $back 0 1
     [void]$top.Children.Add($g)
   }
-  if ($d.mode -ne 'full') { $n = New-Text 'In Path of Building, Ctrl + right-click a skill to include it in Full DPS. Then every marked skill is counted here.' '#8a8070' 11; $n.Margin = '0,8,0,0'; [void]$top.Children.Add($n) }
+  if ($d.mode -ne 'full') { $n = New-Text 'Only your main skill is counted. Tick the skills you use together below to get a Full DPS.' '#8a8070' 11; $n.Margin = '0,8,0,0'; $n.TextWrapping = 'Wrap'; [void]$top.Children.Add($n) }
   [void]$ui.Body.Children.Add((New-Box $top))
+  # choose which skills count in Full DPS (kept in the profile, nothing is changed in Path of Building)
+  $pick = New-Object Windows.Controls.StackPanel
+  $script:fullBoxes = @()
+  $seen = @{}
+  foreach ($line in ([Lua]::Call('SkillList', '') -split "`n" | Where-Object { $_.StartsWith('SKILLGROUP') })) {
+    $f = $line -split "`t"; if ($seen[$f[1]]) { continue }; $seen[$f[1]] = $true
+    $cb = New-Object Windows.Controls.CheckBox -Property @{ Content = $f[1]; IsChecked = ($f[2] -eq '1'); Margin = '0,3,0,0'; Foreground = (Get-Brush '#e8e0d0') }
+    $cb.Add_Click({ Open-View { Set-FullDps } }); $script:fullBoxes += $cb; [void]$pick.Children.Add($cb)
+  }
+  $reset = New-Object Windows.Controls.Button -Property @{ Content = "Use Path of Building's own marks"; Margin = '0,8,0,0'; Padding = '8,2'; HorizontalAlignment = 'Left' }
+  $reset.Add_Click({ Open-View { Save-Value 'fulldps.txt' ''; Update-Character -Force | Out-Null; $script:fullOpen = $true; Show-Character } })
+  [void]$pick.Children.Add($reset)
+  $fold = New-Fold 'Choose skills for Full DPS' (New-Box $pick '#27210f' '#d8b26a')
+  if ($script:fullOpen) { $fold.IsExpanded = $true; $script:fullOpen = $false }
+  [void]$ui.Body.Children.Add($fold)
 }
 function Add-Dps {
   if (-not $script:isMinion) { Add-AttackDps; return }
@@ -1032,6 +1057,7 @@ function Update-Character([switch]$Force) {
   $c = [Lua]::Call('Load', $key) -split "`t"
   $script:loaded = $stamp
   $script:isMinion = ([Lua]::Call('IsMinionBuild', '') -eq 'YES')
+  Apply-FullDps
   Clear-Cache
   $script:level = [int]$c[1]; Update-Guide
   $ui.SyncInfo.ToolTip = 'New gear can take until you change area in the game.'
@@ -1060,7 +1086,22 @@ function Update-View([switch]$Force) {
   } catch { Show-Message "Something went wrong:`n$($_.Exception.Message)" }
 }
 
-function Sync-Character {
+# When the saved login has expired, renew it here (like PoB does) instead of sending you to PoB. Not while PoB is open, because PoB
+# would write its old login back when it closes. Tries at most every 10 minutes.
+$script:loginTry = [datetime]::MinValue
+function Update-Login {
+  if ((Get-Date) -lt $script:loginTry) { return $false }
+  $script:loginTry = (Get-Date).AddMinutes(10)
+  if (Get-Process 'Path of Building*' -ErrorAction SilentlyContinue) { Write-Log 'login: PoB is open, not renewing'; return $false }
+  try { $r = [Lua]::Call('Refresh', (Get-SettingsFile)); Write-Log 'login renewed'; return ($r -eq 'ok') }
+  catch { Write-Log "login: $($_.Exception.GetBaseException().Message)"; return $false }
+}
+function Invoke-WithLogin([scriptblock]$act) {
+  try { & $act }
+  catch { if ($_.Exception.GetBaseException().Message -match 'login has expired' -and (Update-Login)) { & $act } else { throw } }
+}
+function Sync-Character { Invoke-WithLogin { Sync-Core } }
+function Sync-Core {
   $path = if ($script:buildPath) { $script:buildPath } else { (Get-NewestBuild).FullName }
   if (-not $path) { throw 'Create a profile under Settings.' }
   $r = [Lua]::Call('Sync', "$(Get-SettingsFile)`n$path`n$(-10 * $ui.Act.SelectedIndex)`n$($script:charName)") -split "`t"
@@ -1124,7 +1165,7 @@ function Invoke-AutoSync {
   $now = Get-Date
   if ($script:playing -and $ui.Follow.IsChecked -and $now -ge $script:followAt -and $now -ge $script:pauseUntil) {
     $script:followAt = $now.AddSeconds(90)
-    try { Invoke-Follow } catch { Write-Log "gubbkoll: $($_.Exception.GetBaseException().Message)" }
+    try { Invoke-Follow } catch { Write-Log "character check: $($_.Exception.GetBaseException().Message)" }
   }
   if (-not $script:profile) { return }
   if (-not $ui.Auto.IsChecked -or -not $script:playing -or $now -lt $script:pauseUntil) { return }
@@ -1142,7 +1183,7 @@ function Invoke-AutoSync {
     else { $ui.SyncInfo.Text = ($ui.SyncInfo.Text -replace 'synced .*$', "synced $($now.ToString('HH:mm:ss'))") }
   } catch {
     $msg = $_.Exception.GetBaseException().Message
-    Write-Log "autosynk: $msg"
+    Write-Log "autosync: $msg"
     $script:pauseUntil = $now.AddMinutes(5)
     Set-Alert "Sync is not working, trying again in 5 minutes. $msg"
   }
@@ -1230,7 +1271,7 @@ function Update-ProfileList {
   if ($script:profile) { $ui.Prof.SelectedItem = $script:profile }
 }
 function Get-Chars {
-  $script:chars = @([Lua]::Call('Chars', (Get-SettingsFile)) -split "`n" | Where-Object { $_.StartsWith('CHAR') } | ForEach-Object {
+  $script:chars = @((Invoke-WithLogin { [Lua]::Call('Chars', (Get-SettingsFile)) }) -split "`n" | Where-Object { $_.StartsWith('CHAR') } | ForEach-Object {
     $f = $_ -split "`t"; [pscustomobject]@{ name = $f[1]; class = $f[2]; level = [int]$f[3]; league = $f[4]; current = $f[5] -eq '1' }
   })
   $ui.NewChar.Items.Clear()
@@ -1271,7 +1312,7 @@ function Invoke-Follow {
   if (-not $now -or $now.name -eq $script:lastCurrent) { return }
   $script:lastCurrent = $now.name
   if ($now.name -eq $script:charName) { $ui.NewRow.Visibility = 'Collapsed'; return }
-  if ((Get-Profiles) -contains $now.name) { Switch-Profile $now.name; Update-View -Force; Show-Latest; Write-Log "bytte profil: $($now.name)" }
+  if ((Get-Profiles) -contains $now.name) { Switch-Profile $now.name; Update-View -Force; Show-Latest; Write-Log "switched profile: $($now.name)" }
   else { $ui.NewText.Text = "You are playing $($now.name) (level $($now.level)), who has no profile."; $ui.NewRow.Tag = $now.name; $ui.NewRow.Visibility = 'Visible' }
 }
 
@@ -1628,8 +1669,8 @@ $ui.Sync.Add_Click({
     if (-not $script:item -and $script:view -eq 'item') { Show-Message "Synced: $who.`n`n$help" }
   } catch {
     $msg = $_.Exception.GetBaseException().Message
-    Write-Log "synkfel: $msg"
-    Set-Alert "Synken misslyckades. $msg"
+    Write-Log "sync error: $msg"
+    Set-Alert "Sync failed. $msg"
   }
   $ui.Sync.IsEnabled = $true
 })
