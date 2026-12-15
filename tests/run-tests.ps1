@@ -72,6 +72,8 @@ Assert-Lines 'Hideout changes nothing' (Act @(& $g 1 'HideoutBestiary')) '^$'
 Assert-Lines 'Unknown area name changes nothing' (Act @(& $g 5 'Xyzzy_7')) '^$'
 Assert-Lines 'Empty log changes nothing' (Act @('')) '^$'
 Assert-Lines 'Act area and map in the same log: the act does not count, the map wins' (Act @((& $g 3 'G1_1'), (& $g 65 'MapAugury'))) '^6$'
+Assert-Lines 'An old map followed by act 4 areas gives act 4, not Endgame' (Act @((& $g 65 'MapAugury'), (& $g 50 'G4_2_2'), (& $g 53 'G4_town'))) '^3$'
+Assert-Lines 'After the map the highest act counts, a lower act does not pull it down' (Act @((& $g 65 'MapAugury'), (& $g 50 'G4_2_2'), (& $g 30 'G2_1'))) '^3$'
 
 # ---- Task 6: next passives ----
 $guideArg = $guide

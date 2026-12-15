@@ -325,11 +325,19 @@ end
 -- Which act the game's log shows: "0".."5" for acts 1-6 (the highest act in the text, since the penalty follows how far the character has come,
 -- not where they stand right now), "6" for Endgame (a map area in the text), "" if the log says nothing.
 function ActFromLog(text)
-  if text:find('Generating level %d+ area "Map%u') then return "6" end
-  local best
-  for act in text:gmatch('Generating level %d+ area "G(%d)_') do
-    local n = tonumber(act)
-    if n >= 1 and n <= 6 then best = math.max(best or 0, n - 1) end
+  -- read in order: a map means Endgame, but campaign areas after it mean the character is back in the campaign
+  -- (the log also holds old runs, and an old map must not make a character in act 4 look like Endgame)
+  local best, mapSeen
+  for line in text:gmatch("[^\n]+") do
+    if line:find('Generating level %d+ area "Map%u') then
+      best = 6; mapSeen = true
+    else
+      local act = line:match('Generating level %d+ area "G(%d)_')
+      local n = act and tonumber(act)
+      if n and n >= 1 and n <= 6 then
+        if mapSeen then best = n - 1; mapSeen = false else best = math.max(best or 0, n - 1) end
+      end
+    end
   end
   return best and tostring(best) or ""
 end
