@@ -8,3 +8,4 @@ build-backup/
 !requirements.txt
 # third-party guide content
 *.build
+!version.txt
