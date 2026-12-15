@@ -1,72 +1,96 @@
-# Gearvag
+<div align="center">
 
-**Created by Buffa.**
+# 🧭 Exile Compass
 
-A small helper window for **Path of Exile 2** that sits next to the game and tells you what to do next. It runs your character through **Path of Building (PoE2)** in the background, so the numbers are the same ones PoB shows.
+**Always know what to do next in Path of Exile 2.**
 
-> Unofficial. Not affiliated with or approved by Grinding Gear Games. It never presses buttons in the game. It only reads the game's log file and your clipboard.
+A small window that sits next to the game, reads your character through Path of Building and tells you the next passive, the next gear upgrade and what your guide says you are missing.
 
-![Now tab](docs/screenshots/now.png)
+Created by [**Buffa0**](https://github.com/Buffa0)
 
-## What it does
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d6?logo=windows&logoColor=white)
+![PowerShell](https://img.shields.io/badge/PowerShell-5.1-5391fe?logo=powershell&logoColor=white)
+![Powered by](https://img.shields.io/badge/numbers%20by-Path%20of%20Building-c8a24a)
 
-- **Now** - a short "Do now" list: the next passive, the item worth swapping first, and what your guide says you are missing. Your total DPS sits below it.
-- **Compare items** - hover an item in the game and press `Ctrl+C`. Gearvag shows what changes (damage, survivability, resistances, Spirit) and gives a quick verdict.
-- **Character** - resistances, total DPS per minion or per skill, a Spirit overview with skeleton suggestions, and your stats.
-- **Gear** - to-do list from your guide, which slots to upgrade next, next passives (guide order and PoB's own calculation side by side), and what to look for on each slot.
-- **Minion builds and attack builds** - minion builds are measured on the minions you have. Other builds use PoB's *Full DPS* for the skills you mark in PoB (Ctrl + right-click a skill), or the main skill if none is marked.
-- **Guides** - reads Maxroll `.build` files, so the checklist follows the guide you are playing.
+<img src="docs/screenshots/now.png" alt="Exile Compass, Now tab" width="320">
 
-| Character | Gear |
+</div>
+
+> **Unofficial.** Not affiliated with or approved by Grinding Gear Games. Exile Compass never presses buttons in the game. It only reads the game's log file and your clipboard.
+
+## ✨ Features
+
+| | |
 | --- | --- |
-| ![Character tab](docs/screenshots/character.png) | ![Gear tab](docs/screenshots/gear.png) |
+| 🎯 **Do Now** | One short list: the next passive, the item worth swapping first, and what your guide says is missing. Total DPS below it. |
+| ⚖️ **Compare items** | Hover an item in the game, press `Ctrl+C`. See what changes (damage, survivability, resistances, Spirit) and get a quick verdict. |
+| 📖 **Follows your guide** | Reads Maxroll `.build` files, so the checklist matches the guide you are playing. |
+| 🧙 **Minion and attack builds** | Minion builds are measured on the minions you have. Other builds use PoB's *Full DPS* for the skills you mark in PoB, or the main skill. |
+| 🛡️ **Character** | Resistances (colour-coded by how far from the cap), DPS per minion or skill, Spirit overview with skeleton suggestions, stats. |
+| 🧰 **Gear** | To-do list, slots to upgrade next with a Trade button, next passives (guide order next to PoB's own calculation), what to look for on each slot. |
 
-## Requirements
+<table>
+  <tr>
+    <td align="center"><b>Character</b></td>
+    <td align="center"><b>Gear</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/character.png" alt="Character tab" width="320"></td>
+    <td><img src="docs/screenshots/gear.png" alt="Gear tab" width="320"></td>
+  </tr>
+</table>
 
-- Windows 10 or 11 (Windows PowerShell 5.1, already included).
-- [Path of Building Community (PoE2)](https://pathofbuilding.community) installed and opened at least once.
-- A character imported in PoB2 (Import/Export Build, log in, fetch the character list once).
+## 🚀 Install
 
-## Install
-
-**One line (PowerShell):**
+**One line in PowerShell:**
 
 ```powershell
 irm https://raw.githubusercontent.com/OWNER/REPO/main/install.ps1 | iex
 ```
 
-**Or from a download:** click **Code > Download ZIP**, unpack the whole folder and double-click `Install.cmd`.
+**Or from a download:** click **Code → Download ZIP**, unpack the whole folder and double-click `Install.cmd`.
 
-The installer:
+The installer will:
 
-1. Checks that Path of Building (PoE2) is installed. If it is not, it shows the official installer from the [Path of Building Community releases](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases) (about 360 MB), asks you first, checks the file against GitHub's checksum and starts it.
-2. Copies Gearvag to `Documents\Gearvag` (an older version is saved in a `version-...` folder) and puts a shortcut on your desktop.
-3. Starts Gearvag. Follow the **Get started** box.
+1. Check for [Path of Building Community (PoE2)](https://pathofbuilding.community). If it is missing, it shows the official installer from the [PoB releases](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases) (about 360 MB), **asks you first**, verifies the checksum and starts it.
+2. Copy Exile Compass to `Documents\Exile Compass` (an older version is kept in a `version-...` folder) and add a desktop shortcut.
+3. Start it. Follow the **Get started** box.
 
-You still need to open Path of Building once and log in under *Import/Export Build*, so Gearvag can fetch your character.
+Open Path of Building once and log in under *Import/Export Build*, so Exile Compass can fetch your character.
 
 If Windows warns about a file, only continue if you got it from a source you trust.
-## Adding a guide
 
-Gearvag reads guides as `.build` files from `Documents\My Games\Path of Exile 2\BuildPlanner`.
+### Requirements
 
-1. Open a build guide on [Maxroll](https://maxroll.gg/poe2/build-guides) and use its **Build File Export** section (beta) to download the `.build` file.
-2. In Gearvag open **Settings** and click **Add file...**, or copy the file into the folder above yourself.
-3. Pick the guide under **Settings > Guide for this profile**.
+- Windows 10 or 11 (Windows PowerShell 5.1 is already included)
+- Path of Building Community (PoE2), opened at least once
+- A character imported in PoB2
 
-Without a guide you still get resistance advice, item comparison, DPS and PoB's passive calculation.
+## 📖 Adding a guide
 
-## Privacy
+Exile Compass reads `.build` files from `Documents\My Games\Path of Exile 2\BuildPlanner`.
 
-Gearvag talks to pathofexile.com only through the login that Path of Building already saved, to fetch your character. It stores its settings and a log in its own folder. Nothing is sent anywhere else.
+1. Open a build guide on [Maxroll](https://maxroll.gg/poe2/build-guides) and download the `.build` file from its **Build File Export** section (beta).
+2. In Exile Compass open **Settings → Add file...** (or copy the file into the folder yourself).
+3. Pick it under **Settings → Guide for this profile**.
 
-## Development
+No guide? You still get resistance advice, item comparison, DPS and PoB's passive calculation.
 
-Tests: `powershell -NoProfile -STA -ExecutionPolicy Bypass -File tests\run-tests.ps1` (takes a few minutes). The tests expect a Maxroll guide at `tests\fixtures\guide.build`; it is not included, so copy any guide `.build` file there first. Some tests assume the minion guide's structure.
+## 🔒 Privacy
 
-## Credits
+Exile Compass talks to pathofexile.com only through the login Path of Building already saved, to fetch your character. Settings and a log stay in its own folder. Nothing is sent anywhere else.
 
-- Created by **Buffa**.
+## 🛠️ Development
+
+```powershell
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File tests\run-tests.ps1
+```
+
+Takes a few minutes. The tests expect a Maxroll guide at `tests\fixtures\guide.build`. It is not included, so copy any guide `.build` file there first. Some tests assume the minion guide's structure.
+
+## 🙏 Credits
+
+- Created by **[Buffa0](https://github.com/Buffa0)**.
 - All numbers come from [Path of Building Community (PoE2)](https://pathofbuilding.community) and its contributors.
-- Guides are Maxroll's build guides, written by their authors. Gearvag only reads the `.build` files you download yourself and does not include any guide.
-- Path of Exile is a trademark of Grinding Gear Games. Gearvag is an unofficial fan tool.
+- Guides are Maxroll's, written by their authors. Exile Compass only reads `.build` files you download yourself and includes none.
+- Path of Exile is a trademark of Grinding Gear Games. Exile Compass is an unofficial fan tool.

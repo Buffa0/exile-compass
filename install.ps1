@@ -1,10 +1,10 @@
-﻿# Installs Gearvag for the current user.
+# Installs Exile Compass (by Buffa0) for the current user.
 #   From a downloaded copy:  double-click Install.cmd
 #   From the web (PowerShell): irm https://raw.githubusercontent.com/OWNER/REPO/main/install.ps1 | iex
 # If Path of Building (PoE2) is missing it offers to download the official installer from the
 # Path of Building Community GitHub page, checks the download against GitHub's SHA-256 value and starts it.
 param(
-  [string]$Dest = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Gearvag'),
+  [string]$Dest = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Exile Compass'),
   [string]$ShortcutDir = [Environment]::GetFolderPath('Desktop'),
   [string]$PobDir = (Join-Path $env:APPDATA 'Path of Building Community (PoE2)'),
   [switch]$NoStart,
@@ -19,8 +19,8 @@ $pobRepo = 'PathOfBuildingCommunity/PathOfBuilding-PoE2'
 
 function Install-Pob {
   if (Test-Path (Join-Path $PobDir 'lua51.dll')) { Write-Host 'Path of Building (PoE2) found.' -ForegroundColor Green; return }
-  Write-Host 'Path of Building (PoE2) is not installed. Gearvag needs it for all its numbers.' -ForegroundColor Yellow
-  $release = Invoke-RestMethod "https://api.github.com/repos/$pobRepo/releases/latest" -Headers @{ 'User-Agent' = 'gearvag-installer' }
+  Write-Host 'Path of Building (PoE2) is not installed. Exile Compass needs it for all its numbers.' -ForegroundColor Yellow
+  $release = Invoke-RestMethod "https://api.github.com/repos/$pobRepo/releases/latest" -Headers @{ 'User-Agent' = 'exile-compass-installer' }
   $asset = @($release.assets | Where-Object { $_.name -eq 'PathOfBuildingCommunity-PoE2-Setup.exe' })[0]
   if (-not $asset) { throw "Could not find the installer on https://github.com/$pobRepo/releases. Install Path of Building (PoE2) from https://pathofbuilding.community and run this again." }
   $mb = [Math]::Round($asset.size / 1MB)
@@ -54,7 +54,7 @@ function Get-Source {
   $zip = Join-Path $env:TEMP 'gearvag-download.zip'
   $out = Join-Path $env:TEMP 'gearvag-download'
   if (Test-Path $out) { Remove-Item $out -Recurse -Force }
-  Write-Host "Downloading Gearvag from github.com/$Owner/$Repo ..."
+  Write-Host "Downloading Exile Compass from github.com/$Owner/$Repo ..."
   $ProgressPreference = 'SilentlyContinue'
   Invoke-WebRequest "https://github.com/$Owner/$Repo/archive/refs/heads/$Branch.zip" -OutFile $zip -UseBasicParsing
   Expand-Archive $zip $out -Force
@@ -79,13 +79,13 @@ try {
     Copy-Item (Join-Path $src $f) $Dest -Force
     Unblock-File (Join-Path $Dest $f)
   }
-  $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $ShortcutDir 'Gearvag.lnk'))
+  $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $ShortcutDir 'Exile Compass.lnk'))
   $link.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
   $link.Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $Dest 'gearvag.ps1')`""
   $link.WorkingDirectory = $Dest
   $link.Save()
-  Write-Host "Done. Gearvag is in $Dest and has a shortcut on the desktop." -ForegroundColor Green
-  if (-not $NoStart) { Start-Process (Join-Path $ShortcutDir 'Gearvag.lnk') }
+  Write-Host "Done. Exile Compass is in $Dest and has a shortcut on the desktop." -ForegroundColor Green
+  if (-not $NoStart) { Start-Process (Join-Path $ShortcutDir 'Exile Compass.lnk') }
 } catch {
   Write-Host "Installation failed: $($_.Exception.Message)" -ForegroundColor Red
   exit 1

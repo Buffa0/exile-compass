@@ -1,11 +1,11 @@
 ﻿param([string]$TestItem, [string]$Shot, [switch]$TestSync, [string]$TestCall, [string]$TestArg, [string]$TestFixture)
-# Gearvag: reads the item text you copy in the game and calculates it with Path of Building 2.
+# Exile Compass: reads the item text you copy in the game and calculates it with Path of Building 2.
 $ErrorActionPreference = 'Stop'
 $pob = "$env:APPDATA\Path of Building Community (PoE2)"
 $builds = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Path of Building (PoE2)\Builds'
 if (-not (Test-Path "$pob\lua51.dll")) {
   Add-Type -AssemblyName PresentationFramework
-  [void][Windows.MessageBox]::Show("Gearvag needs Path of Building (PoE2).`n`nGet it at https://pathofbuilding.community, install it and start Gearvag again.", 'Gearvag')
+  [void][Windows.MessageBox]::Show("Exile Compass needs Path of Building (PoE2).`n`nGet it at https://pathofbuilding.community, install it and start Exile Compass again.", 'Exile Compass')
   return
 }
 $env:PATH = "$pob;$env:PATH"
@@ -74,7 +74,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();'
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Gearvag (PoB)" Width="500" Height="760" Topmost="True" Background="#14120f" Foreground="#e8e0d0" FontFamily="Segoe UI" FontSize="14">
+        Title="Exile Compass" Width="500" Height="760" Topmost="True" Background="#14120f" Foreground="#e8e0d0" FontFamily="Segoe UI" FontSize="14">
   <Window.Resources>
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="#f0e2c0"/><Setter Property="FontWeight" Value="SemiBold"/>
@@ -199,7 +199,7 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <ComboBox x:Name="Step" Width="180" HorizontalAlignment="Left"/>
             <TextBlock Text="Spirit bosses defeated:" Foreground="#a09684" Margin="0,8,0,4"/>
             <WrapPanel><CheckBox x:Name="Q1" IsChecked="True">King in the Mists</CheckBox><CheckBox x:Name="Q2">Ignagduk (act 3)</CheckBox><CheckBox x:Name="Q3">Lythara</CheckBox></WrapPanel>
-            <TextBlock Foreground="#6d6455" FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0">Gearvag by Buffa. Unofficial, not affiliated with Grinding Gear Games. Numbers by Path of Building Community.</TextBlock>
+            <TextBlock Foreground="#6d6455" FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0">Unofficial, not affiliated with Grinding Gear Games. Numbers by Path of Building Community.</TextBlock>
           </StackPanel>
         </Expander>
       </StackPanel>
@@ -209,13 +209,15 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
       <Button x:Name="TabChar" Style="{StaticResource Tab}">Character</Button>
       <Button x:Name="TabGear" Style="{StaticResource Tab}">Gear</Button>
     </UniformGrid>
+    <TextBlock DockPanel.Dock="Bottom" HorizontalAlignment="Center" FontSize="11" Foreground="#8a8070" Margin="0,2,0,0">Exile Compass by <Hyperlink x:Name="Author" NavigateUri="https://github.com/Buffa0" Foreground="#d8b26a">Buffa0</Hyperlink></TextBlock>
     <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,4"><StackPanel x:Name="Body" Margin="4,4,8,4"/></ScrollViewer>
   </DockPanel>
   </Grid>
 </Window>
 "@
 $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
-$ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','TabItem','TabChar','TabGear','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Q1','Q2','Q3','Body') { $ui[$n] = $win.FindName($n) }
+$ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','TabItem','TabChar','TabGear','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Q1','Q2','Q3','Body','Author') { $ui[$n] = $win.FindName($n) }
+$ui.Author.Add_RequestNavigate({ param($s, $e) Start-Process 'https://github.com/Buffa0'; $e.Handled = $true })
 . (Join-Path $PSScriptRoot 'tema.ps1')
 Set-Theme
 'Act 1','Act 2','Act 3','Act 4','Act 5','Act 6','Endgame' | ForEach-Object { [void]$ui.Act.Items.Add($_) }
@@ -1039,7 +1041,9 @@ function Update-Character([switch]$Force) {
   $ui.Chips.Children.Clear()
   $low = @(@(@('Fire', [int][double]$c[5]), @('Cold', [int][double]$c[6]), @('Lightning', [int][double]$c[7])) | Where-Object { $_[1] -lt 75 } | Sort-Object { $_[1] })
   foreach ($r in $low) {
-    $b = New-Box (New-Text "$($r[0]) $($r[1]) %" '#f0b4ad' 12 -Bold) '#2a1815' '#7a3a33'; $b.Padding = '8,3'; $b.Margin = '0,0,6,4'; [void]$ui.Chips.Children.Add($b)
+    # red when far from the cap, orange when halfway, yellow when close
+    $tone = if ($r[1] -lt 30) { @('#f0b4ad', '#2a1815', '#7a3a33') } elseif ($r[1] -lt 60) { @('#f0c890', '#2a2013', '#8a6a33') } else { @('#e8e0a0', '#262412', '#6a6a33') }
+    $b = New-Box (New-Text "$($r[0]) $($r[1]) %" $tone[0] 12 -Bold) $tone[1] $tone[2]; $b.Padding = '8,3'; $b.Margin = '0,0,6,4'; [void]$ui.Chips.Children.Add($b)
   }
   if (-not $low.Count) { [void]$ui.Chips.Children.Add((New-Text 'Resistances capped' '#7fc97f' 12)) }
   return $true

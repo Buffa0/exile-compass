@@ -1,4 +1,4 @@
-﻿# Gearvag by Buffa. Unofficial helper for Path of Exile 2, not affiliated with Grinding Gear Games.
+﻿# Exile Compass by Buffa0. Unofficial helper for Path of Exile 2, not affiliated with Grinding Gear Games.
 # The "obsidian and gold" theme: stone, gold frames, corner ornaments and globes. Everything is drawn in code.
 Add-Type -ReferencedAssemblies PresentationFramework, PresentationCore, WindowsBase, System.Xaml -TypeDefinition @'
 using System;
