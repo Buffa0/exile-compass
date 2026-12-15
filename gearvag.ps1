@@ -725,24 +725,10 @@ function Show-Character {
   if ($bad.Count) {
     $w = New-Object Windows.Controls.StackPanel
     $worst = [int](($bad[0][1] -split '\|')[0])
-    $head = if ($worst -lt 0) { "$($bad[0][0]) resistance is NEGATIVE ($worst %)" } elseif ($worst -lt 30) { "$($bad[0][0]) resistance is very low ($worst %)" } else { "Resistances are not capped yet" }
-    [void]$w.Children.Add((New-Text "!  $head" '#f0b4ad' 14 -Bold))
-    $lines = @($bad | ForEach-Object { $v = [int](($_[1] -split '\|')[0]); "$($_[0]) $v %: $(75 - $v) more to reach 75 %" }) -join "`n"
-    $t = New-Text $lines '#e8c0b8' 12; $t.Margin = '0,3,0,0'; [void]$w.Children.Add($t)
-    $h = New-Text 'You take far more damage from that element. Rings, belt, boots or gloves with resistance fix it fast.' '#a09684' 11; $h.TextWrapping = 'Wrap'; $h.Margin = '0,4,0,0'; [void]$w.Children.Add($h)
-    $lvl = [int]$info.top[0][1]; $attr = @{}; foreach ($r in $info.attr) { $attr[$r[0]] = [int]$r[1] }
-    foreach ($b in @($bad | Select-Object -First 2)) {
-      $lab = New-Text "Search the trade site for $($b[0].ToLower()) resistance on:" '#c9c0ad' 11; $lab.Margin = '0,8,0,2'; [void]$w.Children.Add($lab)
-      $wp = New-Object Windows.Controls.WrapPanel
-      foreach ($slot in @(@('Ring', 'Ring 1'), @('Belt', 'Belt'), @('Boots', 'Boots'), @('Gloves', 'Gloves'), @('Helmet', 'Helmet'))) {
-        $btn = New-Object Windows.Controls.Button -Property @{ Content = $slot[0]; FontSize = 11; Padding = '8,2'; Margin = '0,0,6,4' }
-        $btn.Tag = Get-TradeUrl $slot[1] $b[0].ToLower() $attr.Strength $attr.Dexterity $attr.Intelligence $lvl 0
-        $btn.ToolTip = 'Opens a search on pathofexile.com for items you can wear now. You buy yourself.'
-        $btn.Add_Click({ if ($this.Tag) { Start-Process ([string]$this.Tag) } else { $this.Content = 'Sync first' } })
-        [void]$wp.Children.Add($btn)
-      }
-      [void]$w.Children.Add($wp)
-    }
+    $head = if ($worst -lt 0) { "$($bad[0][0]) resistance is negative: $worst %" } elseif ($worst -lt 30) { "$($bad[0][0]) resistance is low: $worst %" } else { 'Resistances are below 75 %' }
+    [void]$w.Children.Add((New-Text $head '#f0b4ad' 14 -Bold))
+    $left = @($bad | ForEach-Object { "$($_[0]) $(75 - [int](($_[1] -split '\|')[0])) to go" }) -join '   '
+    $t = New-Text "Aim for 75 %.  $left" '#e8c0b8' 12; $t.Margin = '0,3,0,0'; [void]$w.Children.Add($t)
     $box = New-Box $w '#2a1512' '#e8766b'; $box.Margin = '0,6,0,0'; [void]$ui.Body.Children.Add($box)
   }
   $sbox = New-Object Windows.Controls.StackPanel
