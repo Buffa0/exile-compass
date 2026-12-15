@@ -199,6 +199,7 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <ComboBox x:Name="Step" Width="180" HorizontalAlignment="Left"/>
             <TextBlock Text="Spirit bosses defeated:" Foreground="#a09684" Margin="0,8,0,4"/>
             <WrapPanel><CheckBox x:Name="Q1" IsChecked="True">King in the Mists</CheckBox><CheckBox x:Name="Q2">Ignagduk (act 3)</CheckBox><CheckBox x:Name="Q3">Lythara</CheckBox></WrapPanel>
+            <TextBlock Foreground="#6d6455" FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0">Gearvag by Buffa. Unofficial, not affiliated with Grinding Gear Games. Numbers by Path of Building Community.</TextBlock>
           </StackPanel>
         </Expander>
       </StackPanel>
@@ -672,7 +673,7 @@ function Show-Character {
 }
 
 function Get-PictureDir($step) {
-  if ($script:guideName -eq 'MAS') { Join-Path $PSScriptRoot "bilder\$step" } else { Join-Path $PSScriptRoot "bilder\$($script:guideName)\$step" }
+  Join-Path $PSScriptRoot "bilder\$($script:guideName)\$step"
 }
 # ---------------- next passives: the guide's order and what PoB computes, together ----------------
 function Update-Passives($box) {

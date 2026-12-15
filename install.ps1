@@ -1,17 +1,73 @@
-﻿param(
+﻿# Installs Gearvag for the current user.
+#   From a downloaded copy:  double-click Install.cmd
+#   From the web (PowerShell): irm https://raw.githubusercontent.com/OWNER/REPO/main/install.ps1 | iex
+# If Path of Building (PoE2) is missing it offers to download the official installer from the
+# Path of Building Community GitHub page, checks the download against GitHub's SHA-256 value and starts it.
+param(
   [string]$Dest = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Gearvag'),
   [string]$ShortcutDir = [Environment]::GetFolderPath('Desktop'),
-  [switch]$NoStart
+  [string]$PobDir = (Join-Path $env:APPDATA 'Path of Building Community (PoE2)'),
+  [switch]$NoStart,
+  [switch]$Yes,      # do not ask before downloading Path of Building
+  [switch]$DryRun    # show what would be downloaded, change nothing
 )
 $ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$Owner = 'OWNER'; $Repo = 'REPO'; $Branch = 'main'
 $files = 'gearvag.ps1', 'engine.lua', 'tema.ps1'
-try {
-  if (-not (Test-Path "$env:APPDATA\Path of Building Community (PoE2)\lua51.dll")) {
-    Write-Host 'Path of Building (PoE2) is missing.' -ForegroundColor Yellow
-    Write-Host 'Get it at https://pathofbuilding.community, install it and run Install.cmd again.'
-    exit 1
+$pobRepo = 'PathOfBuildingCommunity/PathOfBuilding-PoE2'
+
+function Install-Pob {
+  if (Test-Path (Join-Path $PobDir 'lua51.dll')) { Write-Host 'Path of Building (PoE2) found.' -ForegroundColor Green; return }
+  Write-Host 'Path of Building (PoE2) is not installed. Gearvag needs it for all its numbers.' -ForegroundColor Yellow
+  $release = Invoke-RestMethod "https://api.github.com/repos/$pobRepo/releases/latest" -Headers @{ 'User-Agent' = 'gearvag-installer' }
+  $asset = @($release.assets | Where-Object { $_.name -eq 'PathOfBuildingCommunity-PoE2-Setup.exe' })[0]
+  if (-not $asset) { throw "Could not find the installer on https://github.com/$pobRepo/releases. Install Path of Building (PoE2) from https://pathofbuilding.community and run this again." }
+  $mb = [Math]::Round($asset.size / 1MB)
+  Write-Host "Official installer: $($asset.name), version $($release.tag_name), $mb MB"
+  Write-Host "Source: $($asset.browser_download_url)"
+  if ($DryRun) { Write-Host 'Dry run: nothing downloaded.'; return }
+  if (-not $Yes) {
+    $answer = Read-Host 'Download and start it now? (y/N)'
+    if ($answer -notmatch '^(y|yes)$') { throw 'Install Path of Building (PoE2) from https://pathofbuilding.community and run this again.' }
   }
-  foreach ($f in $files) { if (-not (Test-Path (Join-Path $PSScriptRoot $f))) { throw "$f is missing. Unpack the whole zip file first." } }
+  $file = Join-Path $env:TEMP $asset.name
+  Write-Host "Downloading $mb MB, this can take a few minutes..."
+  $ProgressPreference = 'SilentlyContinue'
+  Invoke-WebRequest $asset.browser_download_url -OutFile $file -UseBasicParsing
+  $want = ([string]$asset.digest) -replace '^sha256:', ''
+  $got = (Get-FileHash $file -Algorithm SHA256).Hash
+  if ($want -and $got -ne $want) { Remove-Item $file -Force; throw 'The downloaded file does not match the checksum on GitHub. It was deleted.' }
+  Write-Host 'Checksum OK. Starting the Path of Building installer, finish it and come back here.'
+  Start-Process $file -Wait
+  Remove-Item $file -Force -ErrorAction SilentlyContinue
+  if (-not (Test-Path (Join-Path $PobDir 'lua51.dll'))) {
+    Write-Host 'Path of Building is installed but not set up yet. Open it once, log in under Import/Export Build and run this installer again.' -ForegroundColor Yellow
+    throw 'Path of Building (PoE2) has not been started yet.'
+  }
+}
+
+function Get-Source {
+  $here = $PSScriptRoot
+  if ($here -and -not ($files | Where-Object { -not (Test-Path (Join-Path $here $_)) })) { return $here }
+  if ($Owner -eq 'OWNER') { throw 'The program files are missing next to this script. Unpack the whole download first.' }
+  $zip = Join-Path $env:TEMP 'gearvag-download.zip'
+  $out = Join-Path $env:TEMP 'gearvag-download'
+  if (Test-Path $out) { Remove-Item $out -Recurse -Force }
+  Write-Host "Downloading Gearvag from github.com/$Owner/$Repo ..."
+  $ProgressPreference = 'SilentlyContinue'
+  Invoke-WebRequest "https://github.com/$Owner/$Repo/archive/refs/heads/$Branch.zip" -OutFile $zip -UseBasicParsing
+  Expand-Archive $zip $out -Force
+  Remove-Item $zip -Force
+  $dir = @(Get-ChildItem $out -Directory)[0].FullName
+  foreach ($f in $files) { if (-not (Test-Path (Join-Path $dir $f))) { throw "$f is missing in the download." } }
+  $dir
+}
+
+try {
+  Install-Pob
+  if ($DryRun) { return }
+  $src = Get-Source
   [void](New-Item -ItemType Directory -Force $Dest)
   # a previous version is saved before it is overwritten
   if (Test-Path (Join-Path $Dest 'gearvag.ps1')) {
@@ -20,7 +76,7 @@ try {
     foreach ($f in $files) { if (Test-Path (Join-Path $Dest $f)) { Copy-Item (Join-Path $Dest $f) $old } }
   }
   foreach ($f in $files) {
-    Copy-Item (Join-Path $PSScriptRoot $f) $Dest -Force
+    Copy-Item (Join-Path $src $f) $Dest -Force
     Unblock-File (Join-Path $Dest $f)
   }
   $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $ShortcutDir 'Gearvag.lnk'))

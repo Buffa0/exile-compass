@@ -1,3 +1,4 @@
+-- Gearvag by Buffa. Unofficial helper for Path of Exile 2, not affiliated with Grinding Gear Games.
 -- Runs Path of Building 2 without a window and compares an item with the equipped one. Never saves anything in PoB.
 local pob = os.getenv("APPDATA"):gsub("\\", "/") .. "/Path of Building Community (PoE2)"
 local tmp = os.getenv("TEMP"):gsub("\\", "/") .. "/"

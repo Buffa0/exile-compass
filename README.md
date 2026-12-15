@@ -1,5 +1,7 @@
 # Gearvag
 
+**Created by Buffa.**
+
 A small helper window for **Path of Exile 2** that sits next to the game and tells you what to do next. It runs your character through **Path of Building (PoE2)** in the background, so the numbers are the same ones PoB shows.
 
 > Unofficial. Not affiliated with or approved by Grinding Gear Games. It never presses buttons in the game. It only reads the game's log file and your clipboard.
@@ -27,12 +29,23 @@ A small helper window for **Path of Exile 2** that sits next to the game and tel
 
 ## Install
 
-1. Download this repository (green **Code** button, **Download ZIP**) and unpack the whole folder.
-2. Double-click `Install.cmd`. It copies Gearvag to `Documents\Gearvag` and puts a shortcut on your desktop.
-3. Follow the **Get started** box in the program.
+**One line (PowerShell):**
 
-If Windows warns about the file, only continue if you got it from a source you trust.
+```powershell
+irm https://raw.githubusercontent.com/OWNER/REPO/main/install.ps1 | iex
+```
 
+**Or from a download:** click **Code > Download ZIP**, unpack the whole folder and double-click `Install.cmd`.
+
+The installer:
+
+1. Checks that Path of Building (PoE2) is installed. If it is not, it shows the official installer from the [Path of Building Community releases](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases) (about 360 MB), asks you first, checks the file against GitHub's checksum and starts it.
+2. Copies Gearvag to `Documents\Gearvag` (an older version is saved in a `version-...` folder) and puts a shortcut on your desktop.
+3. Starts Gearvag. Follow the **Get started** box.
+
+You still need to open Path of Building once and log in under *Import/Export Build*, so Gearvag can fetch your character.
+
+If Windows warns about a file, only continue if you got it from a source you trust.
 ## Adding a guide
 
 Gearvag reads guides as `.build` files from `Documents\My Games\Path of Exile 2\BuildPlanner`.
@@ -50,3 +63,10 @@ Gearvag talks to pathofexile.com only through the login that Path of Building al
 ## Development
 
 Tests: `powershell -NoProfile -STA -ExecutionPolicy Bypass -File tests\run-tests.ps1` (takes a few minutes). The tests expect a Maxroll guide at `tests\fixtures\guide.build`; it is not included, so copy any guide `.build` file there first. Some tests assume the minion guide's structure.
+
+## Credits
+
+- Created by **Buffa**.
+- All numbers come from [Path of Building Community (PoE2)](https://pathofbuilding.community) and its contributors.
+- Guides are Maxroll's build guides, written by their authors. Gearvag only reads the `.build` files you download yourself and does not include any guide.
+- Path of Exile is a trademark of Grinding Gear Games. Gearvag is an unofficial fan tool.
