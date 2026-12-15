@@ -74,7 +74,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();'
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Exile Compass" Width="500" Height="760" Topmost="True" Background="#14120f" Foreground="#e8e0d0" FontFamily="Segoe UI" FontSize="14">
+        Title="Exile Compass - Path of Exile 2 helper" Width="500" Height="760" Topmost="True" Background="#14120f" Foreground="#e8e0d0" FontFamily="Segoe UI" FontSize="14">
   <Window.Resources>
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="#f0e2c0"/><Setter Property="FontWeight" Value="SemiBold"/>
@@ -209,7 +209,7 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
       <Button x:Name="TabChar" Style="{StaticResource Tab}">Character</Button>
       <Button x:Name="TabGear" Style="{StaticResource Tab}">Gear</Button>
     </UniformGrid>
-    <TextBlock DockPanel.Dock="Bottom" HorizontalAlignment="Center" FontSize="11" Foreground="#8a8070" Margin="0,2,0,0">Exile Compass by <Hyperlink x:Name="Author" NavigateUri="https://github.com/Buffa0" Foreground="#d8b26a">Buffa0</Hyperlink></TextBlock>
+    <TextBlock DockPanel.Dock="Bottom" HorizontalAlignment="Center" FontSize="11" Foreground="#8a8070" Margin="0,2,0,0">Exile Compass, a Path of Exile 2 helper by <Hyperlink x:Name="Author" NavigateUri="https://github.com/Buffa0" Foreground="#d8b26a">Buffa0</Hyperlink></TextBlock>
     <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,4"><StackPanel x:Name="Body" Margin="4,4,8,4"/></ScrollViewer>
   </DockPanel>
   </Grid>
@@ -1533,19 +1533,24 @@ function Update-Home($box) {
   $p = @($items | Sort-Object @{ Expression = { $order[$_[0]] } }, @{ Expression = { $_[4] } })
   if ($p.Count) {
     $cost = if ($p[0][2] -eq '?') { 'unknown path' } elseif ($p[0][2] -eq '1') { '1 point' } else { "$($p[0][2]) points" }
-    $todo += , @('PASSIVE', "$($p[0][1])   ($cost)", $p[0][3])
+    $why = if ($p[0][3] -match '^guide step #(\d+)') { "Next in your guide (step #$($Matches[1])). Click it on your passive tree." } else { $p[0][3] }
+    $todo += , @('PASSIVE POINT', "$($p[0][1])   ($cost)", $why)
   } elseif ($waiting) { $todo += , @('PASSIVE', 'Computing...', '') }
   $names = @{ 'Weapon 1' = 'Weapon'; 'Weapon 1 Swap' = 'Weapon'; 'Helmet' = 'Helmet'; 'Body Armour' = 'Body armour'; 'Gloves' = 'Gloves'; 'Boots' = 'Boots'; 'Amulet' = 'Amulet'; 'Ring 1' = 'Ring 1'; 'Ring 2' = 'Ring 2'; 'Belt' = 'Belt' }
   $next = @(); if ($hasGuide) { $next = @((Invoke-Engine 'NextUp' (Get-EngineStep)) -split "`n" | Where-Object { $_.StartsWith('NEXT') }) }
-  if ($next.Count) { $f = $next[0] -split "`t"; $todo += , @('GEAR', "Upgrade the $($names[$f[1]])", $f[2]) }
+  if ($next.Count) {
+    $f = $next[0] -split "`t"; $slot = ([string]$names[$f[1]]).ToLower()
+    $why = if ($f[2] -match '^now gives (.+)$') { "Your current $slot adds only $($Matches[1]) compared with wearing nothing there. A better one helps." } elseif ($f[2] -match 'empty') { "You have nothing in this slot." } else { $f[2] }
+    $todo += , @('ITEM', "Replace your $slot", $why)
+  }
   $got = 0
   foreach ($line in ((Invoke-Engine 'Advise' "$step`n$([int][bool]$ui.Q1.IsChecked)`n$($script:files[$step])") -split "`n")) {
     $f = $line -split "`t"
-    if ($f[0] -eq 'ADVICE' -and ($f[1] -eq 'todo' -or $f[1] -eq 'warn') -and $got -lt 2) { $got++; $todo += , @($f[2].ToUpper(), ($f[3] -replace '\s*\(the guide has.*\)$', ''), '') }
+    if ($f[0] -eq 'ADVICE' -and ($f[1] -eq 'todo' -or $f[1] -eq 'warn') -and $got -lt 2) { $got++; $sub = if ($f[3] -match '\((the guide has[^)]*)\)$') { $Matches[1].Substring(0,1).ToUpper() + $Matches[1].Substring(1) } else { '' }; $lab = if ($f[2] -eq 'Skills') { 'MISSING GEM' } else { $f[2].ToUpper() }; $todo += , @($lab, ($f[3] -replace '\s*\(the guide has.*\)$', ''), $sub) }
   }
   if (-not $todo.Count) { [void]$box.Children.Add((New-Text 'Nothing urgent right now.' '#7fc97f' 13)); return }
   foreach ($t in $todo) {
-    $g = New-Grid '78', '*'; $g.Margin = '0,5,0,0'
+    $g = New-Grid '110', '*'; $g.Margin = '0,5,0,0'
     $lab = New-Text $t[0] '#d8b26a' 11 -Bold; $lab.VerticalAlignment = 'Top'; $lab.Margin = '0,2,0,0'; Add-Cell $g $lab 0
     $col = New-Object Windows.Controls.StackPanel
     [void]$col.Children.Add((New-Text $t[1] '#ffffff' 13 -Bold))
@@ -1554,7 +1559,7 @@ function Update-Home($box) {
     [void]$box.Children.Add($g)
   }
   if (-not $hasGuide) {
-    $row = New-Object Windows.Controls.WrapPanel; $row.Margin = '78,8,0,0'
+    $row = New-Object Windows.Controls.WrapPanel; $row.Margin = '110,8,0,0'
     foreach ($b in @(@('Get guides (Maxroll)', { Start-Process 'https://maxroll.gg/poe2/build-guides' }), @('Add file...', { $ui.AddGuide.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }))) {
       $btn = New-Object Windows.Controls.Button -Property @{ Content = $b[0]; Margin = '0,0,8,0'; Padding = '10,3' }
       $btn.Add_Click($b[1]); [void]$row.Children.Add($btn)
@@ -1567,7 +1572,7 @@ function Show-Home {
   if (-not $script:loaded) { Show-Message $help; return }
   $ui.Body.Children.Clear()
   $stack = New-Object Windows.Controls.StackPanel
-  [void]$stack.Children.Add((New-Text 'DO NOW' '#d8b26a' 12 -Bold))
+  [void]$stack.Children.Add((New-Text 'NEXT STEPS' '#d8b26a' 12 -Bold))
   $box = New-Object Windows.Controls.StackPanel
   $script:homeBox = $box
   Update-Home $box

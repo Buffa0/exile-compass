@@ -2,7 +2,7 @@
 
 # 🧭 Exile Compass
 
-**Always know what to do next in Path of Exile 2.**
+**A Path of Exile 2 helper that always tells you what to do next.**
 
 A small window that sits next to the game, reads your character through Path of Building and tells you the next passive, the next gear upgrade and what your guide says you are missing.
 
@@ -22,7 +22,7 @@ Created by [**Buffa0**](https://github.com/Buffa0)
 
 | | |
 | --- | --- |
-| 🎯 **Do Now** | One short list: the next passive, the item worth swapping first, and what your guide says is missing. Total DPS below it. |
+| 🎯 **Next steps** | One short list, each line explained: the next passive, the item worth swapping first, and what your guide says is missing. Total DPS below it. |
 | ⚖️ **Compare items** | Hover an item in the game, press `Ctrl+C`. See what changes (damage, survivability, resistances, Spirit) and get a quick verdict. |
 | 📖 **Follows your guide** | Reads Maxroll `.build` files, so the checklist matches the guide you are playing. |
 | 🧙 **Minion and attack builds** | Minion builds are measured on the minions you have. Other builds use PoB's *Full DPS* for the skills you mark in PoB, or the main skill. |
