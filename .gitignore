@@ -1,0 +1,10 @@
+# personal data and local state, never published
+gearvag.log
+profiler/
+bilder/
+version-fore-*/
+build-backup/
+*.txt
+!requirements.txt
+# third-party guide content
+*.build

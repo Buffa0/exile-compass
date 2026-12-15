@@ -1,0 +1,112 @@
+﻿# Simple tests for Gearvag. Run: powershell -NoProfile -STA -ExecutionPolicy Bypass -File tests\run-tests.ps1
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+$script:fail = 0; $script:pass = 0
+function Invoke-App([string]$call, [string]$arg = '') {
+  # runs in its own process with a time limit, so that a fault cannot make the test hang
+  $out = Join-Path $env:TEMP "gv-test-$([guid]::NewGuid().ToString('N')).txt"
+  $argText = ($arg -replace '"', '\"')
+  $proc = Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'gearvag.ps1')`"", '-TestCall', $call, '-TestArg', "`"$argText`"", '-TestFixture', "`"$(Join-Path $PSScriptRoot 'fixtures')`""
+  if (-not $proc.WaitForExit(90000)) { Stop-Process -Id $proc.Id -Force; "TIMEOUT after 90 s" ; return }
+  if (Test-Path $out) { ((Get-Content $out -Raw -Encoding UTF8) -replace "\r", ""); Remove-Item $out -Force }
+}
+function Assert-Lines($name, $out, $pattern) {
+  if ($out -match "(?m)$pattern") { $script:pass++; "PASS $name" } else { $script:fail++; "FAIL $name (not found: $pattern)`n$out" }
+}
+function Assert-NoLines($name, $out, $pattern) {
+  if ($out -notmatch "(?m)$pattern") { $script:pass++; "PASS $name" } else { $script:fail++; "FAIL $name (found unwanted: $pattern)`n$out" }
+}
+
+Assert-Lines 'Load loads the test character' (Invoke-App 'Character') '^INFO\ttop\tLevel\t\d+'
+
+
+# ---- Task 2: the guide drives the advice ----
+$guide = Join-Path $PSScriptRoot 'fixtures\guide.build'
+$adv = Invoke-App 'Advise' "Campaign Minions|1|$guide"
+Assert-NoLines 'No old advice about Corrosion' $adv 'Corrosion'
+Assert-NoLines 'No warnings about nodes missing from the tree' $adv 'not found in PoB'
+Assert-Lines 'Wild Protector is taken' $adv '^ADVICE\tok\tAscendancy\tWild Protector'
+Assert-Lines 'The Natural Order is taken' $adv '^ADVICE\tok\tAscendancy\tThe Natural Order'
+Assert-Lines 'Upcoming changes are shown with level' $adv '^ADVICE\tnext\tNext up\t.*\(from level \d+\)'
+$none = Invoke-App 'Advise' 'Campaign Minions|1|'
+Assert-Lines 'Without a guide: one "none" line' $none '^ADVICE\tnone\t'
+Assert-NoLines 'Without a guide: no skill advice' $none '^ADVICE\t\w+\tSkills\t'
+Assert-NoLines 'Without a guide: no ascendancy advice' $none '^ADVICE\t\w+\tAscendancy\t'
+$low = Invoke-App 'Advise' "Campaign Minions|1|$guide|1"
+$high = Invoke-App 'Advise' "Campaign Minions|1|$guide|100"
+Assert-Lines 'Level 1 gives skill advice (first interval)' $low '^ADVICE\t\w+\tSkills\t'
+Assert-Lines 'Level 100 gives skill advice (last interval)' $high '^ADVICE\t\w+\tSkills\t'
+
+# ---- Task 3: supports with tier ----
+Assert-Lines 'Feeding Frenzy I is level 3' (Invoke-App 'SupportTier' 'Feeding Frenzy I') '^3\s*$'
+Assert-Lines 'Maim is level 2' (Invoke-App 'SupportTier' 'Maim') '^2\s*$'
+Assert-Lines 'Level 100 includes Skeletal Cleric (only in the last interval)' $high 'Skeletal Cleric'
+Assert-Lines 'Missing support is shown with tier' $high '^ADVICE\ttodo\tSkills\t.+: add .+ \(level \d\)'
+$skillRows = @(($high -split "`n") | Where-Object { $_ -match '^ADVICE\t(ok|todo)\tSkills\t' })
+if ($skillRows.Count -eq @($skillRows | Select-Object -Unique).Count) { $script:pass++; "PASS No duplicate skill lines" } else { $script:fail++; "FAIL No duplicate skill lines" }
+
+# ---- Task 4: skeletons automatically ----
+$fit1 = Invoke-App 'SkeletonFit' "67|Skeletal Sniper=41|Skeletal Warrior=38"
+Assert-Lines 'Free Spirit 67: 1 Sniper' $fit1 '^FIT\tSkeletal Sniper\t1$'
+Assert-Lines 'Free Spirit 67: 0 Warrior (26 left)' $fit1 '^FIT\tSkeletal Warrior\t0$'
+$fit2 = Invoke-App 'SkeletonFit' "150|Skeletal Warrior=38|Skeletal Sniper=41"
+Assert-Lines 'Free Spirit 150: 3 Snipers even when Warrior is first in the list' $fit2 '^FIT\tSkeletal Sniper\t3$'
+Assert-Lines 'Free Spirit 150: 0 Warrior' $fit2 '^FIT\tSkeletal Warrior\t0$'
+$fit3 = Invoke-App 'SkeletonFit' "-10|Skeletal Sniper=41|Skeletal Warrior=38"
+Assert-Lines 'Negative free Spirit: 0 Sniper' $fit3 '^FIT\tSkeletal Sniper\t0$'
+Assert-Lines 'Negative free Spirit: 0 Warrior' $fit3 '^FIT\tSkeletal Warrior\t0$'
+$fit4 = Invoke-App 'SkeletonFit' "100|Skeletal Sniper=41|Skeletal Warrior=0"
+Assert-Lines 'Cost 0 gives 0 (no division by zero)' $fit4 '^FIT\tSkeletal Warrior\t0$'
+Assert-Lines 'The rest is filled with Warrior when Sniper does not take everything (100 Spirit, Sniper 60)' (Invoke-App 'SkeletonFit' "100|Skeletal Sniper=60|Skeletal Warrior=38") '^FIT\tSkeletal Warrior\t1$'
+
+# ---- Task 5: act from the game log ----
+# (the lines follow the format the program already reads: Generating level N area "ID" ...)
+function Act($lines) { "$(Invoke-App 'ActFromLog' ($lines -join '|'))".Trim() }
+$g = { param($n, $id) "2026/12/15 10:00:00 1 abc [INFO Client 1] Generating level $n area ""$id"" with seed 1" }
+Assert-Lines 'Act 1 gives index 0' (Act @(& $g 3 'G1_3')) '^0$'
+Assert-Lines 'Act 3 gives index 2' (Act @(& $g 25 'G3_2')) '^2$'
+Assert-Lines 'Act 6 gives index 5' (Act @(& $g 45 'G6_1')) '^5$'
+Assert-Lines 'The highest act wins when the log shows several' (Act @((& $g 3 'G1_1'), (& $g 25 'G3_2'), (& $g 10 'G2_town'))) '^2$'
+Assert-Lines 'A map area gives Endgame (index 6)' (Act @(& $g 65 'MapAugury')) '^6$'
+Assert-Lines 'Hideout changes nothing' (Act @(& $g 1 'HideoutBestiary')) '^$'
+Assert-Lines 'Unknown area name changes nothing' (Act @(& $g 5 'Xyzzy_7')) '^$'
+Assert-Lines 'Empty log changes nothing' (Act @('')) '^$'
+Assert-Lines 'Act area and map in the same log: the act does not count, the map wins' (Act @((& $g 3 'G1_1'), (& $g 65 'MapAugury'))) '^6$'
+
+# ---- Task 6: next passives ----
+$guideArg = $guide
+$full = Invoke-App "PowerAll=300;NextPassives=$guideArg" ''
+Assert-Lines 'Guide line: a node that is not taken, with points' $full '^PASSIVE\t(guide|both)\t.+\t(\d+|\?)\t'
+Assert-NoLines 'Already taken nodes are not shown' $full '\t(Bond of the Mamba|Easy Going|Trusted Kinship)\t'
+Assert-Lines 'Computed line with an integer in points (at least 1)' $full '^PASSIVE\t(calc|both)\t.+\t[1-9]\d*\t'
+Assert-NoLines 'No wait line when the calculation is done' $full '^PASSIVE\twait'
+$calcOnly = Invoke-App "PowerAll=300;NextPassives=" ''
+Assert-Lines 'Without a guide: computed lines exist' $calcOnly '^PASSIVE\tcalc\t'
+Assert-NoLines 'Without a guide: no guide lines' $calcOnly '^PASSIVE\t(guide|both)\t'
+$mid = Invoke-App "PowerStep=;Load=@fixture\gubbe.xml|0|000|0;NextPassives=$guideArg" ''
+Assert-Lines 'New character mid-calculation: waits' $mid '^PASSIVE\twait'
+Assert-NoLines 'New character mid-calculation: no old result' $mid '^PASSIVE\t(calc|both)\t'
+
+# ---- Task 7: any character ----
+Assert-Lines 'The minion build is recognized' (Invoke-App 'IsMinionBuild' '') '^YES$'
+$bare = Join-Path $env:TEMP 'gv-no-skills.xml'
+$xml = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures\gubbe.xml'), [Text.Encoding]::UTF8)
+$stripped = ([regex]::Replace([regex]::Replace($xml, '(?s)<Skill\s.*?</Skill>', ''), '(?s)<Item\s.*?</Item>', '')) -replace ' nodes="[^"]*"', ' nodes=""'
+[IO.File]::WriteAllText($bare, $stripped, (New-Object Text.UTF8Encoding $false))
+Assert-Lines 'A character without skills is not a minion build' (Invoke-App "Load=$bare|0|000|0;IsMinionBuild=" '') '^NO$'
+Assert-Lines 'A character without skills: the Character view still works' (Invoke-App "Load=$bare|0|000|0;Character=" '') '^INFO\ttop\tLevel\t\d+'
+Remove-Item $bare -Force -ErrorAction SilentlyContinue
+# ---- Task 8: attack builds (skills marked "Include in Full DPS" in PoB) ----
+$plain = Invoke-App 'Attack' ''
+Assert-Lines 'No skill marked: DPS of the main skill' $plain '^ATTACK\tmain\t\d+\t.+'
+Assert-NoLines 'No skill marked: no skill rows' $plain '^SKILL\t'
+$marked = Join-Path $env:TEMP 'gv-marked.xml'
+$xml2 = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures\gubbe.xml'), [Text.Encoding]::UTF8)
+$xml2 = ([regex]'includeInFullDPS="false"').Replace($xml2, 'includeInFullDPS="true"', 2)
+[IO.File]::WriteAllText($marked, $xml2, (New-Object Text.UTF8Encoding $false))
+$full = Invoke-App "Load=$marked|0|000|0;Attack=" ''
+Assert-Lines 'Skills marked: Full DPS total' $full '^ATTACK\tfull\t[1-9]\d*$'
+Assert-Lines 'Skills marked: one row per skill' $full '^SKILL\t.+\t[1-9]\d*$'
+Remove-Item $marked -Force -ErrorAction SilentlyContinue
+"`n$script:pass PASS, $script:fail FAIL"
+if ($script:fail) { exit 1 }
