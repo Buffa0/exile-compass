@@ -1,6 +1,6 @@
 # Installs Exile Compass (by Buffa0) for the current user.
 #   From a downloaded copy:  double-click Install.cmd
-#   From the web (PowerShell): irm https://raw.githubusercontent.com/OWNER/REPO/main/install.ps1 | iex
+#   From the web (PowerShell): irm https://raw.githubusercontent.com/Buffa0/exile-compass/main/install.ps1 | iex
 # If Path of Building (PoE2) is missing it offers to download the official installer from the
 # Path of Building Community GitHub page, checks the download against GitHub's SHA-256 value and starts it.
 param(
@@ -13,7 +13,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$Owner = 'OWNER'; $Repo = 'REPO'; $Branch = 'main'
+$Owner = 'Buffa0'; $Repo = 'exile-compass'; $Branch = 'main'
 $files = 'gearvag.ps1', 'engine.lua', 'tema.ps1'
 $pobRepo = 'PathOfBuildingCommunity/PathOfBuilding-PoE2'
 
@@ -50,7 +50,7 @@ function Install-Pob {
 function Get-Source {
   $here = $PSScriptRoot
   if ($here -and -not ($files | Where-Object { -not (Test-Path (Join-Path $here $_)) })) { return $here }
-  if ($Owner -eq 'OWNER') { throw 'The program files are missing next to this script. Unpack the whole download first.' }
+  if (-not $Owner) { throw 'The program files are missing next to this script. Unpack the whole download first.' }
   $zip = Join-Path $env:TEMP 'gearvag-download.zip'
   $out = Join-Path $env:TEMP 'gearvag-download'
   if (Test-Path $out) { Remove-Item $out -Recurse -Force }

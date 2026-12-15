@@ -46,7 +46,7 @@ Created by [**Buffa0**](https://github.com/Buffa0)
 **One line in PowerShell:**
 
 ```powershell
-irm https://raw.githubusercontent.com/OWNER/REPO/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/Buffa0/exile-compass/main/install.ps1 | iex
 ```
 
 **Or from a download:** click **Code → Download ZIP**, unpack the whole folder and double-click `Install.cmd`.
