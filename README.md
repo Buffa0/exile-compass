@@ -2,7 +2,7 @@
 
 # 🧭 Exile Compass
 
-**A Path of Exile 2 helper that always tells you what to do next.**
+**Compare any item in Path of Exile 2 with the one you wear. Plus a Path of Exile 2 helper that tells you what to do next.**
 
 Found a new item? **Hover over it in the game, press `Ctrl+C`, and Exile Compass tells you if it is better than what you wear.** It uses the real numbers from Path of Building, so you do not have to open it.
 
@@ -13,6 +13,8 @@ Created by [**Buffa0**](https://github.com/Buffa0)
 ![Powered by](https://img.shields.io/badge/numbers%20by-Path%20of%20Building-c8a24a)
 
 <img src="docs/screenshots/compare.png" alt="Comparing a new pair of gloves with the worn ones" width="320">
+
+<sub>**Comparing two items:** a new pair of gloves (Gale Grip) against the ones you wear (Snakebite). Exile Compass shows which is better and what changes.</sub>
 
 </div>
 
