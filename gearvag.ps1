@@ -719,18 +719,10 @@ function Show-Character {
     $v = $_[1] -split '\|'
     $left = 75 - [int]$v[0]
     $sub = if ($_[0] -eq 'Chaos') { '' } elseif ($left -gt 0) { "$left to go" } else { 'capped' }
-    New-Orb $_[0] ([int]$v[0]) $sub
+    # the shortfall is coloured on the orb itself: red when far from the cap, amber halfway, yellow close
+    $subColor = if ($_[0] -eq 'Chaos' -or $left -le 0) { '#8d8069' } elseif ([int]$v[0] -lt 30) { '#ff8a7a' } elseif ([int]$v[0] -lt 60) { '#f0b060' } else { '#e8e0a0' }
+    New-Orb $_[0] ([int]$v[0]) $sub $subColor
   })))
-  $bad = @($info.res | Where-Object { $_[0] -ne 'Chaos' -and [int](($_[1] -split '\|')[0]) -lt 75 } | Sort-Object { [int](($_[1] -split '\|')[0]) })
-  if ($bad.Count) {
-    $w = New-Object Windows.Controls.StackPanel
-    $worst = [int](($bad[0][1] -split '\|')[0])
-    $head = if ($worst -lt 0) { "$($bad[0][0]) resistance is negative: $worst %" } elseif ($worst -lt 30) { "$($bad[0][0]) resistance is low: $worst %" } else { 'Resistances are below 75 %' }
-    [void]$w.Children.Add((New-Text $head '#f0b4ad' 14 -Bold))
-    $left = @($bad | ForEach-Object { "$($_[0]) $(75 - [int](($_[1] -split '\|')[0])) to go" }) -join '   '
-    $t = New-Text "Aim for 75 %.  $left" '#e8c0b8' 12; $t.Margin = '0,3,0,0'; [void]$w.Children.Add($t)
-    $box = New-Box $w '#2a1512' '#e8766b'; $box.Margin = '0,6,0,0'; [void]$ui.Body.Children.Add($box)
-  }
   $sbox = New-Object Windows.Controls.StackPanel
   foreach ($group in 'pool', 'def', 'attr') {
     [void]$sbox.Children.Add((New-TileRow @($info[$group] | ForEach-Object { New-Tile $_[0] $_[1] $colors[$_[0]] })))
@@ -1170,22 +1162,22 @@ function Sync-Core {
 # one line that says what is going on: when everything was last updated, why, and when the next check comes
 function Update-Live {
   $now = Get-Date
-  $dot = [string][char]0x25CF
+  $grey = '#8a8070'
   if (-not $script:profile) { $ui.Live.Text = ''; return }
-  $when = if ($script:liveAt) { "updated $($script:liveAt.ToString('HH:mm:ss'))" } else { 'not updated yet' }
-  $why = if ($script:liveWhy) { " after $($script:liveWhy)" } else { '' }
-  $what = if ($script:liveWhat) { ": $($script:liveWhat)" } else { '' }
-  $last = "$when$why$what"
-  if ($script:syncing) { $ui.Live.Text = "$dot Updating now, fetching your character..."; $ui.Live.Foreground = (Get-Brush '#e8c46a'); return }
-  if (-not $script:playing) { $ui.Live.Text = "$dot Game is not running. Last: $last."; $ui.Live.Foreground = (Get-Brush '#8a8070'); return }
-  if (-not $ui.Auto.IsChecked) { $ui.Live.Text = "$dot Automatic updates are off. Last: $last.`nPress Sync now under Settings to update."; $ui.Live.Foreground = (Get-Brush '#e8c46a'); return }
-  if ($now -lt $script:pauseUntil) { $ui.Live.Text = "$dot Updates paused, trying again at $($script:pauseUntil.ToString('HH:mm')). Last: $last."; $ui.Live.Foreground = (Get-Brush '#e8766b'); return }
-  if ($script:zoneAt) { $ui.Live.Text = "$dot Area change seen, updating in a moment..."; $ui.Live.Foreground = (Get-Brush '#e8c46a'); return }
-  $left = [Math]::Max(0, [int](60 - ($now - $script:lastSync).TotalSeconds))
-  $ui.Live.Text = "$dot Live: $last.`nNext check in $left s, or when you change area."
-  $ui.Live.Foreground = (Get-Brush '#7fc97f')
-}
-# runs a sync with the status line showing "Updating", and reports what came of it
+  $when = if ($script:liveAt) { "Updated $($script:liveAt.ToString('HH:mm:ss'))" } else { 'Not updated yet' }
+  $what = if ($script:liveWhat) { " $([char]0xB7) $($script:liveWhat)" } else { '' }
+  $color = $grey
+  if ($script:syncing) { $text = 'Updating...' }
+  elseif (-not $script:playing) { $text = "Game not running $([char]0xB7) $when" }
+  elseif (-not $ui.Auto.IsChecked) { $text = "Auto-update is off $([char]0xB7) $when"; $color = '#e8c46a' }
+  elseif ($now -lt $script:pauseUntil) { $text = "Update paused until $($script:pauseUntil.ToString('HH:mm'))"; $color = '#e8766b' }
+  elseif ($script:zoneAt) { $text = 'Area changed, updating...' }
+  else {
+    $left = [Math]::Max(0, [int](60 - ($now - $script:lastSync).TotalSeconds))
+    $text = "$when$what $([char]0xB7) next in $left s"
+  }
+  $ui.Live.Text = $text; $ui.Live.Foreground = (Get-Brush $color)
+}# runs a sync with the status line showing "Updating", and reports what came of it
 function Invoke-LiveSync($why) {
   $script:liveWhy = $why; $script:syncing = $true; Update-Live
   $win.Dispatcher.Invoke([action]{}, [Windows.Threading.DispatcherPriority]::Render)
@@ -1198,10 +1190,10 @@ function Invoke-LiveSync($why) {
       Write-Log "sync ($why), changed: $who"
       Update-View -Force
       $newDps = $null; try { $newDps = Get-TotalDps } catch {}
-      $script:liveWhat = 'recalculated'
+      $script:liveWhat = ''
       if ($oldDps -and $newDps) {
-        if ([Math]::Round($oldDps) -ne [Math]::Round($newDps)) { $script:liveWhat += ", DPS {0:N0} to {1:N0}" -f $oldDps, $newDps }
-        else { $script:liveWhat += ', DPS unchanged' }
+        if ([Math]::Round($oldDps) -ne [Math]::Round($newDps)) { $script:liveWhat = "DPS {0:N0} to {1:N0}" -f $oldDps, $newDps }
+        else { $script:liveWhat = 'DPS unchanged' }
       }
     } else {
       $script:liveWhat = 'nothing changed'
@@ -1850,7 +1842,7 @@ if ($TestItem) {
   if ($Shot) {
     # test hooks for design review: GV_SHOT_HEIGHT = taller window, GV_SHOT_OPEN = open every fold
     if ($env:GV_SHOT_HEIGHT) { $win.Height = [double]$env:GV_SHOT_HEIGHT }
-    if ($env:GV_LIVE) { $script:playing = $true; $script:lastSync = (Get-Date).AddSeconds(-19); $script:liveWhy = 'area change'; $script:liveWhat = 'recalculated, DPS 12 451 to 12 903'; Update-Live }
+    if ($env:GV_LIVE) { $script:playing = $true; $script:lastSync = (Get-Date).AddSeconds(-19); $script:liveWhy = 'area change'; $script:liveWhat = 'DPS 12 451 to 12 903'; Update-Live }
     if ($env:GV_SHOT_OPEN) { function Open-All($o) { foreach ($c in [Windows.LogicalTreeHelper]::GetChildren($o)) { if ($c -is [Windows.Controls.Expander]) { $c.IsExpanded = $true }; if ($c -is [Windows.DependencyObject]) { Open-All $c } } }; Open-All $win }
     $win.Topmost = $false; $win.ShowActivated = $false; $win.Left = -3000; $win.Show(); $win.UpdateLayout()
     $root = $win.Content

@@ -106,7 +106,7 @@ function Add-Label($canvas, $text, $y, $size, $color, [switch]$Bold) {
 }
 
 # a glass globe that fills toward 75 %
-function New-Orb($name, [int]$value, $sub) {
+function New-Orb($name, [int]$value, $sub, $subColor = '#8d8069') {
   $colors = @{ Fire = @('#3a0c04', '#b8361a', '#ff9a4a'); Cold = @('#04142e', '#1d5fae', '#8fd4ff'); Lightning = @('#2a2104', '#a98a14', '#fff08a'); Chaos = @('#160426', '#7b2aa8', '#e0a0ff') }[$name]
   $r = 34.0; $d = 2 * $r; $cv = New-Object Windows.Controls.Canvas -Property @{ Width = 96; Height = 120 }
   $x = (96 - $d) / 2; $y = 8.0
@@ -132,7 +132,7 @@ function New-Orb($name, [int]$value, $sub) {
   }
   (Add-Label $cv "$value%" ($y + $r - 12) 17 '#fff6e4' -Bold).Effect = New-Glow '#000000' 6
   [void](Add-Label $cv $name ($y + $d + 9) 12 '#d9bd80')
-  [void](Add-Label $cv $sub ($y + $d + 25) 10.5 '#8d8069')
+  $lb = Add-Label $cv $sub ($y + $d + 25) 10.5 $subColor; if ($subColor -ne '#8d8069') { $lb.FontWeight = 'Bold' }
   $cv
 }
 
