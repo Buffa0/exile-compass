@@ -580,7 +580,7 @@ local function compareSlot(item, slot)
   local ea, ec = evadePct(base.Evasion or 0), evadePct(with.Evasion or 0)
   if ea ~= ec then out[#out + 1] = row("STAT", "Avoid hit (chance)", ea, ec, ec - ea) end
   local aa, ac = armourPct(base.Armour or 0), armourPct(with.Armour or 0)
-  if aa ~= ac then out[#out + 1] = row("STAT", "Armour-skydd (reduktion)", aa, ac, ac - aa) end
+  if aa ~= ac then out[#out + 1] = row("STAT", "Armour damage reduction", aa, ac, ac - aa) end
   for _, d in ipairs(DEF) do
     local a, c = base[d[1]] or 0, with[d[1]] or 0
     if round(a) ~= round(c) then out[#out + 1] = row("STAT", d[2], round(a), round(c), round(c - a)) end

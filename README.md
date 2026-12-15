@@ -12,9 +12,9 @@ Created by [**Buffa0**](https://github.com/Buffa0)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1-5391fe?logo=powershell&logoColor=white)
 ![Powered by](https://img.shields.io/badge/numbers%20by-Path%20of%20Building-c8a24a)
 
-<img src="docs/screenshots/compare.png" alt="Comparing a new pair of gloves with the worn ones" width="320">
+<img src="docs/screenshots/compare.png" alt="Comparing two items: Torment Hold gloves against the worn Snakebite gloves" width="320">
 
-<sub>**Comparing two items:** a new pair of gloves (Gale Grip) against the ones you wear (Snakebite). Exile Compass shows which is better and what changes.</sub>
+<sub>**Comparing two items:** the Torment Hold gloves against the Snakebite gloves you wear. Exile Compass shows which is better and what changes.</sub>
 
 </div>
 

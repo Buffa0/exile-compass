@@ -157,7 +157,7 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <TextBlock x:Name="Sub" FontFamily="Palatino Linotype, Georgia" FontSize="12" Foreground="#b4a586" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
         </DockPanel>
-        <WrapPanel x:Name="Chips"/>
+        <WrapPanel x:Name="Chips" Visibility="Collapsed"/>
         <Border x:Name="Alert" Visibility="Collapsed" Background="#2a1815" BorderBrush="#7a3a33" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,4,0,0">
           <DockPanel>
             <Button x:Name="AlertOpen" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center">Open PoB2</Button>
@@ -194,6 +194,7 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <CheckBox x:Name="Toast" IsChecked="True" Margin="0,0,0,8">Quick verdict when you press Ctrl+C</CheckBox>
             <TextBlock Text="Quick verdict position" Margin="0,0,0,4"/>
             <ComboBox x:Name="ToastPos" Margin="0,0,0,8"/>
+            <TextBlock Text="Act you are in (sets the resistance penalty):" Foreground="#a09684" Margin="0,0,0,4"/>
             <ComboBox x:Name="Act" Width="120" HorizontalAlignment="Left"/>
             <TextBlock Text="Guide step:" Foreground="#a09684" Margin="0,8,0,4"/>
             <ComboBox x:Name="Step" Width="180" HorizontalAlignment="Left"/>
@@ -298,7 +299,7 @@ function New-Row($cells, $back) {
 }
 function New-Table($title, $rows) {
   $stack = New-Object Windows.Controls.StackPanel
-  $head = @((New-Text $title '#d8b26a' 12 -Bold)) + @('NOW', 'NEW', 'DIFFERENCE' | ForEach-Object { New-Text $_ '#8a8070' 10 -Bold })
+  $head = @((New-Text $title '#d8b26a' 12 -Bold)) + @('NOW', 'NEW', 'CHANGE' | ForEach-Object { New-Text $_ '#8a8070' 10 -Bold })
   [void]$stack.Children.Add((New-Row $head '#00000000'))
   $n = 0
   foreach ($r in $rows) {
@@ -382,7 +383,7 @@ $slotNames = @{ 'Weapon' = 'Weapon'; 'Offhand' = 'Offhand'; 'Helmet' = 'Helmet';
 
 function Set-Tab($view) {
   $script:view = $view
-  $ui.Chips.Visibility = if ($view -eq 'char') { 'Collapsed' } else { 'Visible' }
+  $ui.Chips.Visibility = 'Collapsed'
   foreach ($pair in @(@('item', 'TabItem'), @('char', 'TabChar'), @('gear', 'TabGear'))) {
     $on = $pair[0] -eq $view
     $ui[$pair[1]].Background = if ($on) { $theme.Red } else { $theme.Stone }
@@ -1682,12 +1683,15 @@ $ui.AlertOpen.Add_Click($openPob)
 Initialize-Profiles
 if ($TestItem) {
   [void](Update-Character)
-  if ($TestItem -eq 'noguide') { Import-Guide ''; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'attack') { $script:isMinion = $false; Show-Character; $text = 'ok' } elseif ($TestItem -eq 'home') { Show-Home; $text = 'ok' } elseif ($TestItem -eq 'char') { Show-Character; $text = (Invoke-Engine 'Character') } elseif ($TestItem -eq 'gear') { [void][Lua]::Call('PowerAll', '300'); Show-Gear;$text = (Invoke-Engine 'Advise' "$(Get-Step)`n1") } else {
+  if ($TestItem -eq 'start') { Show-Start; $text = 'ok' } elseif ($TestItem -eq 'alert') { Set-Alert 'Sync is not working, trying again in 5 minutes. The login has expired. Open PoB2 and fetch the character list once.'; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'noguide') { Import-Guide ''; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'attack') { $script:isMinion = $false; Show-Character; $text = 'ok' } elseif ($TestItem -eq 'home') { Show-Home; $text = 'ok' } elseif ($TestItem -eq 'char') { Show-Character; $text = (Invoke-Engine 'Character') } elseif ($TestItem -eq 'gear') { [void][Lua]::Call('PowerAll', '300'); Show-Gear;$text = (Invoke-Engine 'Advise' "$(Get-Step)`n1") } else {
   $script:item = [IO.File]::ReadAllText($TestItem, [Text.Encoding]::UTF8)
   $text = (Invoke-Engine 'Compare' $script:item)
   Show-Result $text
   }
   if ($Shot) {
+    # test hooks for design review: GV_SHOT_HEIGHT = taller window, GV_SHOT_OPEN = open every fold
+    if ($env:GV_SHOT_HEIGHT) { $win.Height = [double]$env:GV_SHOT_HEIGHT }
+    if ($env:GV_SHOT_OPEN) { function Open-All($o) { foreach ($c in [Windows.LogicalTreeHelper]::GetChildren($o)) { if ($c -is [Windows.Controls.Expander]) { $c.IsExpanded = $true }; if ($c -is [Windows.DependencyObject]) { Open-All $c } } }; Open-All $win }
     $win.Topmost = $false; $win.ShowActivated = $false; $win.Left = -3000; $win.Show(); $win.UpdateLayout()
     $root = $win.Content
     $dv = New-Object Windows.Media.DrawingVisual
