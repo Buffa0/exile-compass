@@ -4,7 +4,7 @@
 
 **A Path of Exile 2 helper that always tells you what to do next.**
 
-A small window that sits next to the game, reads your character through Path of Building and tells you the next passive, the next gear upgrade and what your guide says you are missing.
+Found a new item? **Hover over it in the game, press `Ctrl+C`, and Exile Compass tells you if it is better than what you wear.** It uses the real numbers from Path of Building, so you do not have to open it.
 
 Created by [**Buffa0**](https://github.com/Buffa0)
 
@@ -12,18 +12,34 @@ Created by [**Buffa0**](https://github.com/Buffa0)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1-5391fe?logo=powershell&logoColor=white)
 ![Powered by](https://img.shields.io/badge/numbers%20by-Path%20of%20Building-c8a24a)
 
-<img src="docs/screenshots/now.png" alt="Exile Compass, Now tab" width="320">
+<img src="docs/screenshots/compare.png" alt="Comparing a new pair of gloves with the worn ones" width="320">
 
 </div>
 
 > **Unofficial.** Not affiliated with or approved by Grinding Gear Games. Exile Compass never presses buttons in the game. It only reads the game's log file and your clipboard.
 
+## Compare an item in three steps
+
+1. In the game, **hover over the item** (in a stash, a shop, on the ground or in a trade window).
+2. Press **`Ctrl+C`**. The game copies the item text.
+3. Look at Exile Compass. The answer appears within moments.
+
+**What you see:**
+
+- **A verdict:** *Take the new one*, *Keep the old one*, *Almost equal* or *Mixed, you choose*.
+- **A quick pop-up** with a one-word verdict, so you can decide without leaving the game.
+- **Three numbers:** how much the item changes your **damage**, your **survivability** and your **movement speed**.
+- **A short reason** in plain words, for example *Raises your weakest resistance: Cold -18 % to 13 %*.
+- **What changes:** a table with life, energy shield, resistances, attributes, Spirit and more, before and after.
+- **A trade button** that opens a price check for the item.
+
+It compares against the item you wear in the same slot. Nothing is changed in the game or in Path of Building.
 ## ✨ Features
 
 | | |
 | --- | --- |
 | 🎯 **Next steps** | One short list, each line explained: the next passive, the item worth swapping first, and what your guide says is missing. Total DPS below it. |
-| ⚖️ **Compare items** | Hover an item in the game, press `Ctrl+C`. See what changes (damage, survivability, resistances, Spirit) and get a quick verdict. |
+| ⚖️ **Compare items** | The main feature, see above. |
 | 📖 **Follows your guide** | Reads Maxroll `.build` files, so the checklist matches the guide you are playing. |
 | 🧙 **Minion and attack builds** | Minion builds are measured on the minions you have. For other builds, tick the skills you use together under *Choose skills for Full DPS* on the Character tab. Nothing is changed in Path of Building. |
 | 🔄 **No need to open PoB** | Exile Compass fetches your character itself and renews the saved login when it expires (see Privacy). An *Open PoB2* button is there when you do want PoB. |
