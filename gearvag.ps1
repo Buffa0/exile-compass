@@ -155,6 +155,7 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
           <StackPanel>
             <TextBlock x:Name="Title" FontFamily="Palatino Linotype, Georgia" FontSize="25" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
             <TextBlock x:Name="Sub" FontFamily="Palatino Linotype, Georgia" FontSize="12" Foreground="#b4a586" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="Live" FontSize="11" Foreground="#8a8070" TextWrapping="Wrap" Margin="0,3,0,0"/>
           </StackPanel>
         </DockPanel>
         <WrapPanel x:Name="Chips" Visibility="Collapsed"/>
@@ -231,7 +232,7 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
 </Window>
 "@
 $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
-$ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','TabItem','TabChar','TabGear','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Q1','Q2','Q3','Body','Author','ShowWelcome','OnTop','SoundOn','CheckUpd','VerText','UpdBar','UpdText','UpdNow','UpdLater') { $ui[$n] = $win.FindName($n) }
+$ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','TabItem','TabChar','TabGear','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Q1','Q2','Q3','Body','Author','ShowWelcome','OnTop','SoundOn','CheckUpd','VerText','Live','UpdBar','UpdText','UpdNow','UpdLater') { $ui[$n] = $win.FindName($n) }
 $ui.ShowWelcome.Add_Click({ Remove-Item -LiteralPath $welcomeFile -ErrorAction SilentlyContinue; Open-View { Show-Latest } })
 $ui.Author.Add_RequestNavigate({ param($s, $e) Start-Process 'https://github.com/Buffa0'; $e.Handled = $true })
 . (Join-Path $PSScriptRoot 'tema.ps1')
@@ -1126,6 +1127,7 @@ function Update-Character([switch]$Force) {
   $ui.Title.Text = if ($script:charName) { $script:charName } else { $f.BaseName }; $ui.Title.ToolTip = $f.BaseName
   $ui.Sub.Text = "level $($c[1])" + $(if ($script:guideName) { "  $([char]0x25C6)  guide $($script:guideName)" })
   $ui.SyncInfo.Text = "Saved in PoB2 $($f.LastWriteTime.ToString('d/M HH:mm'))  ·  synced $((Get-Date).ToString('HH:mm:ss'))"
+  if (-not $script:syncing) { $script:liveAt = Get-Date; Update-Live }
   $ui.Chips.Children.Clear()
   $low = @(@(@('Fire', [int][double]$c[5]), @('Cold', [int][double]$c[6]), @('Lightning', [int][double]$c[7])) | Where-Object { $_[1] -lt 75 } | Sort-Object { $_[1] })
   foreach ($r in $low) {
@@ -1179,7 +1181,48 @@ function Sync-Core {
   $script:recent += , (Get-Date); $script:lastSync = Get-Date
   return "$($r[1]), level $($r[2])"
 }
+# one line that says what is going on: when everything was last updated, why, and when the next check comes
+function Update-Live {
+  $now = Get-Date
+  $dot = [string][char]0x25CF
+  if (-not $script:profile) { $ui.Live.Text = ''; return }
+  $when = if ($script:liveAt) { "updated $($script:liveAt.ToString('HH:mm:ss'))" } else { 'not updated yet' }
+  $why = if ($script:liveWhy) { " after $($script:liveWhy)" } else { '' }
+  $what = if ($script:liveWhat) { ": $($script:liveWhat)" } else { '' }
+  $last = "$when$why$what"
+  if ($script:syncing) { $ui.Live.Text = "$dot Updating now, fetching your character..."; $ui.Live.Foreground = (Get-Brush '#e8c46a'); return }
+  if (-not $script:playing) { $ui.Live.Text = "$dot Game is not running. Last: $last."; $ui.Live.Foreground = (Get-Brush '#8a8070'); return }
+  if (-not $ui.Auto.IsChecked) { $ui.Live.Text = "$dot Automatic updates are off. Last: $last.`nPress Sync now under Settings to update."; $ui.Live.Foreground = (Get-Brush '#e8c46a'); return }
+  if ($now -lt $script:pauseUntil) { $ui.Live.Text = "$dot Updates paused, trying again at $($script:pauseUntil.ToString('HH:mm')). Last: $last."; $ui.Live.Foreground = (Get-Brush '#e8766b'); return }
+  if ($script:zoneAt) { $ui.Live.Text = "$dot Area change seen, updating in a moment..."; $ui.Live.Foreground = (Get-Brush '#e8c46a'); return }
+  $left = [Math]::Max(0, [int](60 - ($now - $script:lastSync).TotalSeconds))
+  $ui.Live.Text = "$dot Live: $last.`nNext check in $left s, or when you change area."
+  $ui.Live.Foreground = (Get-Brush '#7fc97f')
+}
+# runs a sync with the status line showing "Updating", and reports what came of it
+function Invoke-LiveSync($why) {
+  $script:liveWhy = $why; $script:syncing = $true; Update-Live
+  $win.Dispatcher.Invoke([action]{}, [Windows.Threading.DispatcherPriority]::Render)
+  $oldDps = $null; try { $oldDps = Get-TotalDps } catch {}
+  try {
+    $who = Sync-Character
+    Set-Alert ''
+    $script:liveAt = Get-Date
+    if ($script:changed) {
+      Write-Log "sync ($why), changed: $who"
+      Update-View -Force
+      $newDps = $null; try { $newDps = Get-TotalDps } catch {}
+      $script:liveWhat = 'recalculated'
+      if ($oldDps -and $newDps -and [Math]::Round($oldDps) -ne [Math]::Round($newDps)) { $script:liveWhat += ", DPS {0:N0} to {1:N0}" -f $oldDps, $newDps }
+    } else {
+      $script:liveWhat = 'nothing changed'
+      $ui.SyncInfo.Text = ($ui.SyncInfo.Text -replace 'synced .*$', "synced $($script:liveAt.ToString('HH:mm:ss'))")
+    }
+    return $who
+  } finally { $script:syncing = $false; Update-Live }
+}
 # automatic sync: on area change in the game and once a minute
+$script:liveAt = $null; $script:liveWhy = ''; $script:liveWhat = ''; $script:syncing = $false
 $script:charName = ''; $script:changed = $false; $script:recent = @(); $script:lastSync = [datetime]::MinValue
 $script:pauseUntil = [datetime]::MinValue; $script:zoneAt = $null; $script:logPath = $null; $script:logPos = 0; $script:gameCheck = [datetime]::MinValue; $script:playing = $false
 function Read-Level($text) {
@@ -1241,10 +1284,7 @@ function Invoke-AutoSync {
   if ($script:recent.Count -ge 20) { return }
   $script:zoneAt = $null; $script:lastSync = $now
   try {
-    $who = Sync-Character
-    Set-Alert ''
-    if ($script:changed) { Write-Log "autosync, changed: $who"; Update-View -Force }
-    else { $ui.SyncInfo.Text = ($ui.SyncInfo.Text -replace 'synced .*$', "synced $($now.ToString('HH:mm:ss'))") }
+    [void](Invoke-LiveSync $(if ($zone) { 'area change' } else { 'the regular check' }))
   } catch {
     $msg = $_.Exception.GetBaseException().Message
     Write-Log "autosync: $msg"
@@ -1794,8 +1834,7 @@ $ui.Sync.Add_Click({
   $ui.SyncInfo.Text = 'Fetching the character from pathofexile.com…'
   $win.Dispatcher.Invoke([action]{}, [Windows.Threading.DispatcherPriority]::Render)
   try {
-    $who = Sync-Character
-    Set-Alert ''
+    $who = Invoke-LiveSync 'you pressed Sync now'
     Write-Log "synced: $who"
     Update-View -Force
     if (-not $script:item -and $script:view -eq 'item') { Show-Message "Synced: $who.`n`n$help" }
@@ -1822,6 +1861,7 @@ if ($TestItem) {
   if ($Shot) {
     # test hooks for design review: GV_SHOT_HEIGHT = taller window, GV_SHOT_OPEN = open every fold
     if ($env:GV_SHOT_HEIGHT) { $win.Height = [double]$env:GV_SHOT_HEIGHT }
+    if ($env:GV_LIVE) { $script:playing = $true; $script:lastSync = (Get-Date).AddSeconds(-19); $script:liveWhy = 'area change'; $script:liveWhat = 'recalculated, DPS 12 451 to 12 903'; Update-Live }
     if ($env:GV_SHOT_OPEN) { function Open-All($o) { foreach ($c in [Windows.LogicalTreeHelper]::GetChildren($o)) { if ($c -is [Windows.Controls.Expander]) { $c.IsExpanded = $true }; if ($c -is [Windows.DependencyObject]) { Open-All $c } } }; Open-All $win }
     $win.Topmost = $false; $win.ShowActivated = $false; $win.Left = -3000; $win.Show(); $win.UpdateLayout()
     $root = $win.Content
@@ -1920,6 +1960,7 @@ $timer.Add_Tick({
   }
   Invoke-AutoSync
   try { Update-Jobs } catch {}
+  try { Update-Live } catch {}
   Update-View
   if ($new) { try { $answer = (Invoke-Engine 'Compare' $script:item); Show-Result $answer; if ($ui.Toast.IsChecked) { Show-Toast $answer }; if ($ui.SoundOn.IsChecked -and (Get-Quick $answer).loud) { [System.Media.SystemSounds]::Exclamation.Play() }; Write-Log "showing item: $(($script:item -split "`n")[2].Trim())" } catch { Write-Log "error: $($_.Exception.Message)"; Show-Message "Something went wrong:`n$($_.Exception.Message)" } }
 })
