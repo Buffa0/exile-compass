@@ -143,5 +143,46 @@ Assert-Lines 'Refresh keeps a copy of the old file' ([IO.File]::ReadAllText("$se
 $sentBody = (Receive-Job $server -Wait -AutoRemoveJob) -join ''
 Assert-Lines 'Refresh asks for the token the way PoB does' $sentBody '^client_id=pob&grant_type=refresh_token&refresh_token=oldrefresh$'
 Remove-Item "$settings*" -Force -ErrorAction SilentlyContinue
+# ---- Task 11: update check and install (against a local fake server, never the real one) ----
+. (Join-Path $root 'update.ps1')
+$srv = Join-Path $env:TEMP "gv-update-srv-$(Get-Random)"; $app = Join-Path $env:TEMP "gv-update-app-$(Get-Random)"
+New-Item -ItemType Directory -Force $srv, $app | Out-Null
+foreach ($f in 'gearvag.ps1', 'engine.lua', 'tema.ps1', 'update.ps1') { Set-Content (Join-Path $srv $f) "# new version of $f, long enough to count" }
+Set-Content (Join-Path $srv 'version.txt') '9.9.9'
+foreach ($f in 'gearvag.ps1', 'engine.lua', 'tema.ps1', 'update.ps1', 'version.txt') { Set-Content (Join-Path $app $f) "OLD $f" }
+Set-Content (Join-Path $app 'antal.txt') 'keep me'
+$uport = 19000 + (Get-Random -Maximum 900)
+$usrv = Start-Job -ArgumentList $uport, $srv -ScriptBlock {
+  param($p, $dir)
+  $l = New-Object Net.HttpListener; $l.Prefixes.Add("http://127.0.0.1:$p/"); $l.Start()
+  while ($l.IsListening) {
+    try { $c = $l.GetContext() } catch { break }
+    $path = Join-Path $dir $c.Request.Url.AbsolutePath.TrimStart('/')
+    if (Test-Path -LiteralPath $path) { $b = [IO.File]::ReadAllBytes($path); $c.Response.OutputStream.Write($b, 0, $b.Length) } else { $c.Response.StatusCode = 404 }
+    $c.Response.Close()
+  }
+}
+Start-Sleep -Seconds 2
+$base = "http://127.0.0.1:$uport"
+$script:fail += 0
+function Assert-True($name, $cond) { if ($cond) { $script:pass++; "PASS $name" } else { $script:fail++; "FAIL $name" } }
+Assert-True 'Update check reads the newest version' ((Get-LatestVersion $base) -eq '9.9.9')
+Assert-True 'A higher version counts as newer' (Test-NewerVersion '1.1.0' '9.9.9')
+Assert-True 'The same version is not newer' (-not (Test-NewerVersion '1.1.0' '1.1.0'))
+Assert-True 'An unreadable version is never newer' (-not (Test-NewerVersion '1.1.0' 'banana'))
+Assert-True 'Update check returns nothing when the server has no answer' ($null -eq (Get-LatestVersion "http://127.0.0.1:$($uport + 1)"))
+Assert-True 'Update refuses a plain http address on the internet' ($null -eq (Get-LatestVersion 'http://example.com'))
+# a broken download changes nothing
+Set-Content (Join-Path $srv 'gearvag.ps1') 'function { broken ('
+$broke = try { Install-Update $base $app; 'installed' } catch { 'refused' }
+Assert-True 'A broken download is refused' ($broke -eq 'refused')
+Assert-True 'A refused update leaves the old program alone' ((Get-Content (Join-Path $app 'gearvag.ps1') -Raw) -match 'OLD gearvag.ps1')
+Set-Content (Join-Path $srv 'gearvag.ps1') "# new version of gearvag.ps1, long enough to count"
+Assert-True 'A good download installs' ((Install-Update $base $app) -eq 'ok')
+Assert-True 'The program files are replaced' ((Get-Content (Join-Path $app 'engine.lua') -Raw) -match 'new version of engine.lua')
+Assert-True 'The old files are kept in a backup' ((Get-Content (Join-Path $app 'update-backup\before-9.9.9\engine.lua') -Raw) -match 'OLD engine.lua')
+Assert-True 'Your own files are not touched' ((Get-Content (Join-Path $app 'antal.txt') -Raw) -match 'keep me')
+Stop-Job $usrv; Remove-Job $usrv -Force
+Remove-Item $srv, $app -Recurse -Force -ErrorAction SilentlyContinue
 "`n$script:pass PASS, $script:fail FAIL"
 if ($script:fail) { exit 1 }

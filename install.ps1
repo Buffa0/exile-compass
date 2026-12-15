@@ -14,7 +14,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Owner = 'Buffa0'; $Repo = 'exile-compass'; $Branch = 'main'
-$files = 'gearvag.ps1', 'engine.lua', 'tema.ps1'
+$files = 'gearvag.ps1', 'engine.lua', 'tema.ps1', 'update.ps1', 'version.txt'
 $pobRepo = 'PathOfBuildingCommunity/PathOfBuilding-PoE2'
 
 function Install-Pob {

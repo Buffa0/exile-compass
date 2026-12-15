@@ -164,6 +164,15 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <TextBlock x:Name="AlertText" Foreground="#f0b4ad" FontSize="12" TextWrapping="Wrap"/>
           </DockPanel>
         </Border>
+        <Border x:Name="UpdBar" Visibility="Collapsed" Background="#1f2a1c" BorderBrush="#7fc97f" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,4,0,0">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button x:Name="UpdNow" Padding="10,4" Margin="8,0,0,0">Update now</Button>
+              <Button x:Name="UpdLater" Padding="10,4" Margin="6,0,0,0">Later</Button>
+            </StackPanel>
+            <TextBlock x:Name="UpdText" Foreground="#bfe6bf" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          </DockPanel>
+        </Border>
         <Border x:Name="NewRow" Visibility="Collapsed" Background="#27210f" BorderBrush="#d8b26a" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,4,0,0">
           <DockPanel>
             <Button x:Name="NewHere" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center">Create profile</Button>
@@ -191,6 +200,8 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <CheckBox x:Name="Follow" IsChecked="True" Margin="0,0,0,8">Switch profile to the character I play</CheckBox>
             <CheckBox x:Name="Auto" IsChecked="True" Margin="0,0,0,8">Sync automatically</CheckBox>
             <CheckBox x:Name="OnTop" IsChecked="True" Margin="0,0,0,8">Keep this window on top of the game</CheckBox>
+            <CheckBox x:Name="SoundOn" IsChecked="True" Margin="0,0,0,8">Play a sound when an item is worth a look</CheckBox>
+            <CheckBox x:Name="CheckUpd" IsChecked="True" Margin="0,0,0,8" ToolTip="Asks github.com once a day if there is a new version. Nothing is installed until you click Update now.">Check for new versions</CheckBox>
             <CheckBox x:Name="Hide" IsChecked="True" Margin="0,0,0,8">Hide the comparison after 90 seconds</CheckBox>
             <CheckBox x:Name="Toast" IsChecked="True" Margin="0,0,0,8">Quick verdict when you press Ctrl+C</CheckBox>
             <TextBlock Text="Quick verdict position" Margin="0,0,0,4"/>
@@ -201,6 +212,7 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <ComboBox x:Name="Step" Width="180" HorizontalAlignment="Left"/>
             <TextBlock Text="Spirit bosses defeated:" Foreground="#a09684" Margin="0,8,0,4"/>
             <WrapPanel><CheckBox x:Name="Q1" IsChecked="True">King in the Mists</CheckBox><CheckBox x:Name="Q2">Ignagduk (act 3)</CheckBox><CheckBox x:Name="Q3">Lythara</CheckBox></WrapPanel>
+            <TextBlock x:Name="VerText" Foreground="#6d6455" FontSize="11" Margin="0,10,0,0"/>
             <Button x:Name="ShowWelcome" Padding="10,3" HorizontalAlignment="Left" Margin="0,10,0,0">Show welcome again</Button>
             <TextBlock Foreground="#6d6455" FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0">Unofficial, not affiliated with Grinding Gear Games. Numbers by Path of Building Community.</TextBlock>
           </StackPanel>
@@ -219,11 +231,14 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
 </Window>
 "@
 $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
-$ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','TabItem','TabChar','TabGear','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Q1','Q2','Q3','Body','Author','ShowWelcome','OnTop') { $ui[$n] = $win.FindName($n) }
+$ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','TabItem','TabChar','TabGear','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Q1','Q2','Q3','Body','Author','ShowWelcome','OnTop','SoundOn','CheckUpd','VerText','UpdBar','UpdText','UpdNow','UpdLater') { $ui[$n] = $win.FindName($n) }
 $ui.ShowWelcome.Add_Click({ Remove-Item -LiteralPath $welcomeFile -ErrorAction SilentlyContinue; Open-View { Show-Latest } })
 $ui.Author.Add_RequestNavigate({ param($s, $e) Start-Process 'https://github.com/Buffa0'; $e.Handled = $true })
 . (Join-Path $PSScriptRoot 'tema.ps1')
+. (Join-Path $PSScriptRoot 'update.ps1')
 Set-Theme
+$script:Version = $(try { "$(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'version.txt') -TotalCount 1)".Trim() } catch { '1.0.0' })
+$updateBase = 'https://raw.githubusercontent.com/Buffa0/exile-compass/main'
 'Act 1','Act 2','Act 3','Act 4','Act 5','Act 6','Endgame' | ForEach-Object { [void]$ui.Act.Items.Add($_) }
 $ui.Act.SelectedIndex = 0
 'Top center', 'Top left', 'Top right', 'At the mouse' | ForEach-Object { [void]$ui.ToastPos.Items.Add($_) }
@@ -231,6 +246,15 @@ $topFile = Join-Path $PSScriptRoot 'ontop.txt'
 $ui.OnTop.IsChecked = -not ((Test-Path $topFile) -and ((Get-Content $topFile -TotalCount 1) -eq '0'))
 $win.Topmost = [bool]$ui.OnTop.IsChecked
 $ui.OnTop.Add_Click({ $win.Topmost = [bool]$ui.OnTop.IsChecked; try { Set-Content -LiteralPath $topFile -Value $(if ($ui.OnTop.IsChecked) { '1' } else { '0' }) } catch {} })
+function Link-Pref($box, $file) {
+  $path = Join-Path $PSScriptRoot $file
+  $box.IsChecked = -not ((Test-Path -LiteralPath $path) -and ((Get-Content -LiteralPath $path -TotalCount 1) -eq '0'))
+  $box.Tag = $path
+  $box.Add_Click({ try { Set-Content -LiteralPath $this.Tag -Value $(if ($this.IsChecked) { '1' } else { '0' }) } catch {} })
+}
+Link-Pref $ui.SoundOn 'ljud.txt'
+Link-Pref $ui.CheckUpd 'uppd.txt'
+$ui.VerText.Text = "Exile Compass version $($script:Version)"
 $posFile = Join-Path $PSScriptRoot 'plats.txt'
 $ui.ToastPos.SelectedIndex = $(if (Test-Path $posFile) { [int](Get-Content $posFile -TotalCount 1) } else { 0 })
 $ui.ToastPos.Add_SelectionChanged({ try { Set-Content -LiteralPath $posFile -Value $ui.ToastPos.SelectedIndex } catch {} })
@@ -705,6 +729,19 @@ function Show-Character {
     $lines = @($bad | ForEach-Object { $v = [int](($_[1] -split '\|')[0]); "$($_[0]) $v %: $(75 - $v) more to reach 75 %" }) -join "`n"
     $t = New-Text $lines '#e8c0b8' 12; $t.Margin = '0,3,0,0'; [void]$w.Children.Add($t)
     $h = New-Text 'You take far more damage from that element. Rings, belt, boots or gloves with resistance fix it fast.' '#a09684' 11; $h.TextWrapping = 'Wrap'; $h.Margin = '0,4,0,0'; [void]$w.Children.Add($h)
+    $lvl = [int]$info.top[0][1]; $attr = @{}; foreach ($r in $info.attr) { $attr[$r[0]] = [int]$r[1] }
+    foreach ($b in @($bad | Select-Object -First 2)) {
+      $lab = New-Text "Search the trade site for $($b[0].ToLower()) resistance on:" '#c9c0ad' 11; $lab.Margin = '0,8,0,2'; [void]$w.Children.Add($lab)
+      $wp = New-Object Windows.Controls.WrapPanel
+      foreach ($slot in @(@('Ring', 'Ring 1'), @('Belt', 'Belt'), @('Boots', 'Boots'), @('Gloves', 'Gloves'), @('Helmet', 'Helmet'))) {
+        $btn = New-Object Windows.Controls.Button -Property @{ Content = $slot[0]; FontSize = 11; Padding = '8,2'; Margin = '0,0,6,4' }
+        $btn.Tag = Get-TradeUrl $slot[1] $b[0].ToLower() $attr.Strength $attr.Dexterity $attr.Intelligence $lvl 0
+        $btn.ToolTip = 'Opens a search on pathofexile.com for items you can wear now. You buy yourself.'
+        $btn.Add_Click({ if ($this.Tag) { Start-Process ([string]$this.Tag) } else { $this.Content = 'Sync first' } })
+        [void]$wp.Children.Add($btn)
+      }
+      [void]$w.Children.Add($wp)
+    }
     $box = New-Box $w '#2a1512' '#e8766b'; $box.Margin = '0,6,0,0'; [void]$ui.Body.Children.Add($box)
   }
   $sbox = New-Object Windows.Controls.StackPanel
@@ -1062,7 +1099,6 @@ function Show-Toast($text) {
   $close.Tag = $t
   $close.Add_Tick({ $this.Stop(); $this.Tag.Close() })
   $close.Start()
-  if ($q.loud) { [System.Media.SystemSounds]::Exclamation.Play() }
 }
 
 function Show-Message($msg) {
@@ -1098,6 +1134,8 @@ function Update-Character([switch]$Force) {
     $b = New-Box (New-Text "$($r[0]) $($r[1]) %" $tone[0] 12 -Bold) $tone[1] $tone[2]; $b.Padding = '8,3'; $b.Margin = '0,0,6,4'; [void]$ui.Chips.Children.Add($b)
   }
   if (-not $low.Count) { [void]$ui.Chips.Children.Add((New-Text 'Resistances capped' '#7fc97f' 12)) }
+  $worst = @(@(@('Fire', [int][double]$c[5]), @('Cold', [int][double]$c[6]), @('Lightning', [int][double]$c[7])) | Sort-Object { $_[1] })[0]
+  Save-Value 'status.txt' "$([int]$c[1])|$($worst[0])|$($worst[1])"
   return $true
 }
 # red line only when sync does not work
@@ -1687,6 +1725,40 @@ function Update-Home($box) {
     [void]$box.Children.Add($row)
   }
 }
+# every profile in one list: level, class and how its resistances looked the last time it was open
+function Add-Characters {
+  $names = @(Get-Profiles)
+  if ($names.Count -lt 2) { return }
+  $stack = New-Object Windows.Controls.StackPanel
+  [void]$stack.Children.Add((New-Head 'YOUR CHARACTERS' 'Click Switch to open one. The numbers are from the last time that character was open.'))
+  foreach ($n in $names) {
+    $dir = Join-Path $profiles $n
+    $read = { param($f) $p = Join-Path $dir $f; if (Test-Path -LiteralPath $p) { "$(Get-Content -LiteralPath $p -TotalCount 1 -Encoding UTF8)".Trim() } else { '' } }
+    $st = (& $read 'status.txt') -split '\|'
+    $class = (& $read 'klass.txt') -replace '\d$', ''
+    $guide = & $read 'guide.txt'
+    $sub = @(); if ($st.Count -ge 3) { $sub += "level $($st[0])" }; if ($class) { $sub += $class }; if ($guide) { $sub += $guide }
+    $g = New-Grid '*', 'Auto'; $g.Margin = '0,4,0,0'
+    $col = New-Object Windows.Controls.StackPanel
+    $nm = New-Text $(if ($n -eq $script:profile) { "$n  (open now)" } else { $n }) '#ffffff' 14 -Bold; [void]$col.Children.Add($nm)
+    if ($sub.Count) { [void]$col.Children.Add((New-Text ($sub -join "  $([char]0x25C6)  ") '#a09684' 11)) }
+    if ($st.Count -ge 3) {
+      $v = [int]$st[2]
+      if ($v -ge 75) { [void]$col.Children.Add((New-Text 'Resistances capped' '#7fc97f' 11)) }
+      else {
+        $tone = if ($v -lt 30) { '#f0b4ad' } elseif ($v -lt 60) { '#f0c890' } else { '#e8e0a0' }
+        [void]$col.Children.Add((New-Text "$($st[1]) resistance $v %" $tone 11 -Bold))
+      }
+    } else { [void]$col.Children.Add((New-Text 'Not opened yet' '#8a8070' 11)) }
+    Add-Cell $g $col 0
+    $btn = New-Object Windows.Controls.Button -Property @{ Content = $(if ($n -eq $script:profile) { 'Open' } else { 'Switch' }); Tag = $n; Padding = '10,3'; VerticalAlignment = 'Center'; Margin = '8,0,0,0' }
+    $btn.IsEnabled = $n -ne $script:profile
+    $btn.Add_Click({ $want = [string]$this.Tag; Open-View { Switch-Profile $want; Update-View -Force; Show-Latest } })
+    Add-Cell $g $btn 1
+    [void]$stack.Children.Add((New-Object Windows.Controls.Border -Property @{ Child = $g; BorderBrush = (Get-Brush '#3a332a'); BorderThickness = '0,0,0,1'; Padding = '0,0,0,6' }))
+  }
+  $box = New-Box $stack '#1c1a14' '#6d6455'; $box.Margin = '0,6,0,0'; [void]$ui.Body.Children.Add($box)
+}
 function Show-Home {
   Set-Tab 'item'
   if (-not $script:loaded) { Show-Message $help; return }
@@ -1705,6 +1777,7 @@ function Show-Home {
   [void]$cmp.Children.Add((New-Text 'COMPARE AN ITEM' '#d8b26a' 12 -Bold))
   $t1 = New-Text 'Found an item? Hover over it in the game and press Ctrl+C. This window then shows what it would change: damage, survivability, resistances.' '#e8e0d0' 13; $t1.TextWrapping = 'Wrap'; $t1.Margin = '0,4,0,0'; [void]$cmp.Children.Add($t1)
   $cb = New-Box $cmp '#1c1a14' '#6d6455'; $cb.Margin = '0,6,0,0'; [void]$ui.Body.Children.Add($cb)
+  Add-Characters
 }
 function Show-Latest {
   if ($script:item) { $script:shownAt = Get-Date; Show-Result (Invoke-Engine 'Compare' $script:item) }
@@ -1790,6 +1863,46 @@ $save.Add_Tick({
 })
 $save.Start()
 if ($script:profile) { Show-Home } else { Show-Start }
+# update check and install run in background jobs; the timer picks up the result
+$script:updJob = $null; $script:updKind = ''; $script:updNext = (Get-Date).AddSeconds(20); $script:updLatest = ''; $script:updSkip = ''
+$updFile = Join-Path $PSScriptRoot 'update.ps1'
+function Update-Jobs {
+  if (-not $script:updJob) {
+    if ($ui.CheckUpd.IsChecked -and (Get-Date) -ge $script:updNext) {
+      $script:updNext = (Get-Date).AddHours(24); $script:updKind = 'check'
+      $script:updJob = Start-Job -ArgumentList $updFile, $updateBase -ScriptBlock { param($f, $u) . $f; Get-LatestVersion $u }
+    }
+    return
+  }
+  if ($script:updJob.State -eq 'Running') { return }
+  $out = @(Receive-Job $script:updJob -ErrorAction SilentlyContinue)
+  $ok = $script:updJob.State -eq 'Completed'
+  $why = "$($script:updJob.ChildJobs[0].JobStateInfo.Reason.Message)"
+  Remove-Job $script:updJob -Force; $script:updJob = $null
+  $last = "$($out | Select-Object -Last 1)"
+  if ($script:updKind -eq 'check') {
+    if ($last -and (Test-NewerVersion $script:Version $last) -and $last -ne $script:updSkip) {
+      $script:updLatest = $last
+      $ui.UpdText.Text = "A new version of Exile Compass is out: $last (you have $($script:Version))."
+      $ui.UpdNow.IsEnabled = $true; $ui.UpdBar.Visibility = 'Visible'
+    }
+  } elseif ($ok -and $last -eq 'ok') {
+    Write-Log "updated to $($script:updLatest)"
+    Start-Process powershell -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$PSCommandPath`""
+    $win.Close()
+  } else {
+    $ui.UpdText.Text = "The update did not work and nothing was changed. $why"
+    $ui.UpdNow.IsEnabled = $true
+  }
+}
+$ui.UpdNow.Add_Click({
+  $ui.UpdNow.IsEnabled = $false; $ui.UpdText.Text = 'Downloading the update...'
+  if (-not $script:updJob) {
+    $script:updKind = 'install'
+    $script:updJob = Start-Job -ArgumentList $updFile, $updateBase, $PSScriptRoot -ScriptBlock { param($f, $u, $d) . $f; Install-Update $u $d }
+  }
+})
+$ui.UpdLater.Add_Click({ $script:updSkip = $script:updLatest; $ui.UpdBar.Visibility = 'Collapsed' })
 $timer = New-Object Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(500)
 $timer.Add_Tick({
@@ -1806,8 +1919,9 @@ $timer.Add_Tick({
     elseif (((Get-Date) - $script:shownAt).TotalSeconds -ge 90) { $script:item = ''; Show-Home }
   }
   Invoke-AutoSync
+  try { Update-Jobs } catch {}
   Update-View
-  if ($new) { try { $answer = (Invoke-Engine 'Compare' $script:item); Show-Result $answer; if ($ui.Toast.IsChecked) { Show-Toast $answer }; Write-Log "showing item: $(($script:item -split "`n")[2].Trim())" } catch { Write-Log "error: $($_.Exception.Message)"; Show-Message "Something went wrong:`n$($_.Exception.Message)" } }
+  if ($new) { try { $answer = (Invoke-Engine 'Compare' $script:item); Show-Result $answer; if ($ui.Toast.IsChecked) { Show-Toast $answer }; if ($ui.SoundOn.IsChecked -and (Get-Quick $answer).loud) { [System.Media.SystemSounds]::Exclamation.Play() }; Write-Log "showing item: $(($script:item -split "`n")[2].Trim())" } catch { Write-Log "error: $($_.Exception.Message)"; Show-Message "Something went wrong:`n$($_.Exception.Message)" } }
 })
 $win.Add_Loaded({ $timer.Start() })
 [void]$win.ShowDialog()
