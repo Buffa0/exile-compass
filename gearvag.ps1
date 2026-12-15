@@ -1543,11 +1543,21 @@ function Update-Home($box) {
     $why = if ($f[2] -match '^now gives (.+)$') { "Your current $slot adds only $($Matches[1]) compared with wearing nothing there. A better one helps." } elseif ($f[2] -match 'empty') { "You have nothing in this slot." } else { $f[2] }
     $todo += , @('ITEM', "Replace your $slot", $why)
   }
-  $got = 0
+  $advice = @()
   foreach ($line in ((Invoke-Engine 'Advise' "$step`n$([int][bool]$ui.Q1.IsChecked)`n$($script:files[$step])") -split "`n")) {
     $f = $line -split "`t"
-    if ($f[0] -eq 'ADVICE' -and ($f[1] -eq 'todo' -or $f[1] -eq 'warn') -and $got -lt 2) { $got++; $sub = if ($f[3] -match '\((the guide has[^)]*)\)$') { $Matches[1].Substring(0,1).ToUpper() + $Matches[1].Substring(1) } else { '' }; $lab = if ($f[2] -eq 'Skills') { 'MISSING GEM' } else { $f[2].ToUpper() }; $todo += , @($lab, ($f[3] -replace '\s*\(the guide has.*\)$', ''), $sub) }
+    if ($f[0] -eq 'ADVICE' -and ($f[1] -eq 'todo' -or $f[1] -eq 'warn')) { $advice += , @($f[1], $f[2], $f[3]) }
   }
+  # warnings (resistances far from the cap etc.) come before gem suggestions
+  $advice = @($advice | Sort-Object @{ Expression = { if ($_[0] -eq 'warn') { 0 } else { 1 } } })
+  $got = 0
+  foreach ($f in $advice) {
+    if ($got -ge 2) { break }; $got++
+    $sub = if ($f[2] -match '\((the guide has[^)]*)\)$') { $Matches[1].Substring(0, 1).ToUpper() + $Matches[1].Substring(1) } else { '' }
+    $lab = if ($f[1] -eq 'Skills') { 'MISSING GEM' } elseif ($f[1] -eq 'Defence') { 'DEFENCE' } else { $f[1].ToUpper() }
+    $todo += , @($lab, ($f[2] -replace '\s*\(the guide has.*\)$', ''), $sub)
+  }
+  $more = [Math]::Max(0, $advice.Count - $got) + [Math]::Max(0, $items.Count - 1) + [Math]::Max(0, $next.Count - 1)
   if (-not $todo.Count) { [void]$box.Children.Add((New-Text 'Nothing urgent right now.' '#7fc97f' 13)); return }
   foreach ($t in $todo) {
     $g = New-Grid '110', '*'; $g.Margin = '0,5,0,0'
@@ -1557,6 +1567,17 @@ function Update-Home($box) {
     if ($t[2]) { [void]$col.Children.Add((New-Text $t[2] '#a09684' 11)) }
     Add-Cell $g $col 1
     [void]$box.Children.Add($g)
+  }
+  if ($more -gt 0) {
+    $mg = New-Grid '110', '*'; $mg.Margin = '0,8,0,0'
+    $mt = New-Text "+ $more more thing$(if ($more -ne 1) { 's' }) to improve" '#f0c890' 12 -Bold; $mt.VerticalAlignment = 'Center'
+    $sp2 = New-Object Windows.Controls.StackPanel
+    [void]$sp2.Children.Add($mt); $bw = New-Object Windows.Controls.WrapPanel; $bw.Margin = '0,4,0,0'; [void]$sp2.Children.Add($bw)
+    foreach ($b in @(@('Character', { $ui.TabChar.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }), @('Gear', { $ui.TabGear.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }))) {
+      $btn = New-Object Windows.Controls.Button -Property @{ Content = "See in $($b[0])"; Margin = '0,0,8,0'; Padding = '8,2' }
+      $btn.Add_Click($b[1]); [void]$bw.Children.Add($btn)
+    }
+    Add-Cell $mg $sp2 1; [void]$box.Children.Add($mg)
   }
   if (-not $hasGuide) {
     $row = New-Object Windows.Controls.WrapPanel; $row.Margin = '110,8,0,0'
@@ -1580,8 +1601,10 @@ function Show-Home {
   [void]$ui.Body.Children.Add((New-Box $stack '#27210f' '#d8b26a'))
   $dps = Get-TotalDps
   if ($dps) { $row = New-TileRow @((New-Tile 'Total DPS' ('{0:N0}' -f $dps) '#ffdd92' '')); $row.Margin = '-3,6,-3,4'; [void]$ui.Body.Children.Add($row) }
-  $hint = New-Text 'Hover over an item in the game and press Ctrl+C to compare it.' '#8a8070' 12
-  $hint.Margin = '2,6,0,0'; [void]$ui.Body.Children.Add($hint)
+  $cmp = New-Object Windows.Controls.StackPanel
+  [void]$cmp.Children.Add((New-Text 'COMPARE AN ITEM' '#d8b26a' 12 -Bold))
+  $t1 = New-Text 'Found an item? Hover over it in the game and press Ctrl+C. This window then shows what it would change: damage, survivability, resistances.' '#e8e0d0' 13; $t1.TextWrapping = 'Wrap'; $t1.Margin = '0,4,0,0'; [void]$cmp.Children.Add($t1)
+  $cb = New-Box $cmp '#1c1a14' '#6d6455'; $cb.Margin = '0,6,0,0'; [void]$ui.Body.Children.Add($cb)
 }
 function Show-Latest {
   if ($script:item) { $script:shownAt = Get-Date; Show-Result (Invoke-Engine 'Compare' $script:item) }
