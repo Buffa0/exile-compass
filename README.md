@@ -97,3 +97,7 @@ Takes a few minutes. The tests expect a Maxroll guide at `tests\fixtures\guide.b
 - All numbers come from [Path of Building Community (PoE2)](https://pathofbuilding.community) and its contributors.
 - Guides are Maxroll's, written by their authors. Exile Compass only reads `.build` files you download yourself and includes none.
 - Path of Exile is a trademark of Grinding Gear Games. Exile Compass is an unofficial fan tool.
+
+## License
+
+[MIT](LICENSE), Copyright (c) 2026 Buffa0.
