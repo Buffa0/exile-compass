@@ -1213,7 +1213,10 @@ function Invoke-LiveSync($why) {
       Update-View -Force
       $newDps = $null; try { $newDps = Get-TotalDps } catch {}
       $script:liveWhat = 'recalculated'
-      if ($oldDps -and $newDps -and [Math]::Round($oldDps) -ne [Math]::Round($newDps)) { $script:liveWhat += ", DPS {0:N0} to {1:N0}" -f $oldDps, $newDps }
+      if ($oldDps -and $newDps) {
+        if ([Math]::Round($oldDps) -ne [Math]::Round($newDps)) { $script:liveWhat += ", DPS {0:N0} to {1:N0}" -f $oldDps, $newDps }
+        else { $script:liveWhat += ', DPS unchanged' }
+      }
     } else {
       $script:liveWhat = 'nothing changed'
       $ui.SyncInfo.Text = ($ui.SyncInfo.Text -replace 'synced .*$', "synced $($script:liveAt.ToString('HH:mm:ss'))")
