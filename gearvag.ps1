@@ -17,6 +17,11 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Diagnostics;
+using System.Collections.Concurrent;
+// an engine call that runs on its own thread, so the window keeps answering
+public class LuaJob { public volatile bool Done; public string Result; public string Error; public string Fn; public string Arg; public int Gen; }
 public static class Lua {
   const CallingConvention C = CallingConvention.Cdecl;
   [DllImport("lua51.dll", CallingConvention=C)] static extern IntPtr luaL_newstate();
@@ -28,6 +33,10 @@ public static class Lua {
   [DllImport("lua51.dll", CallingConvention=C)] static extern void lua_pushlstring(IntPtr L, byte[] s, IntPtr n);
   [DllImport("lua51.dll", CallingConvention=C)] static extern void lua_settop(IntPtr L, int i);
   static IntPtr S;
+  // one call at a time: the engine has a single state
+  static readonly object Gate = new object();
+  // calls that took long, for the GV_PERF log
+  public static readonly ConcurrentQueue<string> Slow = new ConcurrentQueue<string>();
   static string Pop(int rc) {
     IntPtr n; IntPtr p = lua_tolstring(S, -1, out n);
     string s = "";
@@ -44,10 +53,32 @@ public static class Lua {
     return Pop(rc);
   }
   public static string Call(string fn, string arg) {
-    lua_getfield(S, -10002, fn);
-    byte[] b = Encoding.UTF8.GetBytes(arg);
-    lua_pushlstring(S, b, (IntPtr)b.Length);
-    return Pop(lua_pcall(S, 1, 1, 0));
+    Stopwatch w = Stopwatch.StartNew();
+    lock (Gate) {
+      long waited = w.ElapsedMilliseconds;
+      try {
+        lua_getfield(S, -10002, fn);
+        byte[] b = Encoding.UTF8.GetBytes(arg);
+        lua_pushlstring(S, b, (IntPtr)b.Length);
+        return Pop(lua_pcall(S, 1, 1, 0));
+      } finally {
+        if (w.ElapsedMilliseconds >= 200) Slow.Enqueue(fn + " " + w.ElapsedMilliseconds + " ms, waited " + waited + " ms" + (Thread.CurrentThread.IsBackground ? " (background)" : ""));
+      }
+    }
+  }
+  // false instead of waiting when a background call has the engine
+  public static bool TryCall(string fn, string arg, out string answer) {
+    answer = null;
+    if (!Monitor.TryEnter(Gate)) return false;
+    try { answer = Call(fn, arg); } finally { Monitor.Exit(Gate); }
+    return true;
+  }
+  // starts a call on a thread with a large stack (PoB's calculations go deep); poll Done
+  public static LuaJob Begin(string fn, string arg, int gen) {
+    LuaJob j = new LuaJob(); j.Fn = fn; j.Arg = arg; j.Gen = gen;
+    Thread t = new Thread(() => { try { j.Result = Call(fn, arg); } catch (Exception e) { j.Error = e.Message; } j.Done = true; }, 16 * 1024 * 1024);
+    t.IsBackground = true; t.Start();
+    return j;
   }
 }
 '@
@@ -147,17 +178,51 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#a09684"/><Setter Property="Margin" Value="0,0,12,0"/><Setter Property="FontSize" Value="12"/></Style>
+    <Style TargetType="Expander">
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <StackPanel>
+            <ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" Cursor="Hand" HorizontalAlignment="Left" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" Foreground="#e8c878" FontFamily="Palatino Linotype, Georgia" FontWeight="Bold" FontSize="13">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <StackPanel Orientation="Horizontal" Background="Transparent" Margin="4,2,8,2">
+                    <Grid Width="20" Height="20" Margin="0,0,10,0">
+                      <Rectangle x:Name="d" Width="13" Height="13" Fill="#1a140d" Stroke="#d8b26a" StrokeThickness="1.3" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><RotateTransform Angle="45"/></Rectangle.RenderTransform></Rectangle>
+                      <Path x:Name="a" Data="M0,0 L4,4 L0,8" Stroke="#ffe7b0" StrokeThickness="1.6" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ContentPresenter VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="d" Property="Fill" Value="#6b4a18"/><Setter TargetName="a" Property="Data" Value="M0,0 L4,4 L8,0"/></Trigger>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="d" Property="Stroke" Value="#f3dfa6"/></Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="d" Property="Stroke" Value="#ffffff"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ToggleButton.Template>
+            </ToggleButton>
+            <ContentPresenter x:Name="body" Visibility="Collapsed"/>
+          </StackPanel>
+          <ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="True"><Setter TargetName="body" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
   </Window.Resources>
   <Grid x:Name="Root">
   <DockPanel Margin="12">
     <Border x:Name="Head" DockPanel.Dock="Top" Margin="4,4,4,0">
       <StackPanel>
         <DockPanel Margin="0,0,0,6">
+          <Button x:Name="Cog" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Padding="7,4" FontFamily="Segoe MDL2 Assets" FontSize="14" ToolTip="Settings" AutomationProperties.Name="Settings">&#xE713;</Button>
           <ComboBox x:Name="Prof" DockPanel.Dock="Right" MinWidth="120" VerticalAlignment="Center" ToolTip="Profile: character and guide" Margin="8,0,0,0"/>
           <StackPanel>
-            <TextBlock x:Name="Title" FontFamily="Palatino Linotype, Georgia" FontSize="25" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="Title" FontFamily="Palatino Linotype, Georgia" FontSize="20" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
             <TextBlock x:Name="Sub" FontFamily="Palatino Linotype, Georgia" FontSize="12" Foreground="#b4a586" TextTrimming="CharacterEllipsis"/>
-            <TextBlock x:Name="Live" FontSize="11" Foreground="#8a8070" TextWrapping="Wrap" Margin="0,3,0,0"/>
+            <TextBlock x:Name="LiveChange" FontSize="12" FontWeight="Bold" Margin="0,4,0,0" Visibility="Collapsed"/>
+            <TextBlock x:Name="Live" FontSize="11" Foreground="#a09684" TextWrapping="Wrap" Margin="0,3,0,0"/>
+            <Grid x:Name="LiveBar" Height="2" Margin="0,4,0,0" Visibility="Collapsed">
+              <Grid.ColumnDefinitions><ColumnDefinition x:Name="LiveDone" Width="0*"/><ColumnDefinition x:Name="LiveRest" Width="60*"/></Grid.ColumnDefinitions>
+              <Border Background="#d8b26a"/><Border Grid.Column="1" Background="#2a241a"/>
+            </Grid>
           </StackPanel>
         </DockPanel>
         <WrapPanel x:Name="Chips" Visibility="Collapsed"/>
@@ -182,7 +247,16 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <TextBlock x:Name="NewText" Foreground="#e8e0d0" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
           </DockPanel>
         </Border>
-        <Expander Header="Settings" Foreground="#a09684" FontSize="12" Margin="0,4,0,0">
+        <Border x:Name="GuideBar" Visibility="Collapsed" Background="#27210f" BorderBrush="#d8b26a" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,4,0,0">
+          <StackPanel>
+            <TextBlock x:Name="GuideText" Foreground="#e8e0d0" FontSize="12" TextWrapping="Wrap"/>
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+              <Button x:Name="GuideAdd" Padding="10,3">Add guide</Button>
+              <Button x:Name="GuideNo" Padding="10,3" Margin="6,0,0,0">No thanks</Button>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <StackPanel x:Name="Settings" Visibility="Collapsed" Margin="0,8,0,0">
           <StackPanel Margin="0,8,0,0">
             <TextBlock x:Name="SyncInfo" Foreground="#a09684" Margin="0,0,0,8" TextWrapping="Wrap"/>
             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
@@ -203,31 +277,40 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <CheckBox x:Name="Follow" IsChecked="True" Margin="0,0,0,8">Switch profile to the character I play</CheckBox>
             <CheckBox x:Name="Auto" IsChecked="True" Margin="0,0,0,8">Sync automatically</CheckBox>
             <CheckBox x:Name="OnTop" IsChecked="True" Margin="0,0,0,8">Keep this window on top of the game</CheckBox>
-            <CheckBox x:Name="SoundOn" IsChecked="True" Margin="0,0,0,8">Play a sound when an item is worth a look</CheckBox>
-            <CheckBox x:Name="CheckUpd" IsChecked="True" Margin="0,0,0,8" ToolTip="Asks github.com once a day if there is a new version. Nothing is installed until you click Update now.">Check for new versions</CheckBox>
-            <CheckBox x:Name="Hide" IsChecked="True" Margin="0,0,0,8">Hide the comparison after 90 seconds</CheckBox>
-            <CheckBox x:Name="Toast" IsChecked="True" Margin="0,0,0,8">Quick verdict when you press Ctrl+C</CheckBox>
-            <TextBlock Text="Quick verdict position" Margin="0,0,0,4"/>
-            <ComboBox x:Name="ToastPos" Margin="0,0,0,8"/>
-            <TextBlock Text="Act you are in (sets the resistance penalty):" Foreground="#a09684" Margin="0,0,0,4"/>
-            <ComboBox x:Name="Act" Width="120" HorizontalAlignment="Left"/>
-            <TextBlock Text="Guide step:" Foreground="#a09684" Margin="0,8,0,4"/>
-            <ComboBox x:Name="Step" Width="180" HorizontalAlignment="Left"/>
-            <TextBlock Text="Spirit bosses defeated:" Foreground="#a09684" Margin="0,8,0,4"/>
-            <WrapPanel><CheckBox x:Name="Q1" IsChecked="True">King in the Mists</CheckBox><CheckBox x:Name="Q2">Ignagduk (act 3)</CheckBox><CheckBox x:Name="Q3">Lythara</CheckBox></WrapPanel>
-            <TextBlock x:Name="VerText" Foreground="#6d6455" FontSize="11" Margin="0,10,0,0"/>
-            <Button x:Name="ShowWelcome" Padding="10,3" HorizontalAlignment="Left" Margin="0,10,0,0">Show welcome again</Button>
-            <TextBlock Foreground="#6d6455" FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0">Unofficial, not affiliated with Grinding Gear Games. Numbers by Path of Building Community.</TextBlock>
+            <Expander Header="QUEST REWARDS" Margin="0,4,0,4">
+              <StackPanel Margin="0,6,0,0">
+                <TextBlock Foreground="#a09684" TextWrapping="Wrap" Margin="0,0,0,6">The game does not tell us which quest rewards you have taken. Tick them once, or your numbers will be too low.</TextBlock>
+                <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Quests" Margin="0,0,8,0"/></ScrollViewer>
+              </StackPanel>
+            </Expander>
+            <Expander Header="MORE SETTINGS" Margin="0,4,0,0">
+              <StackPanel Margin="0,8,0,0">
+              <CheckBox x:Name="SoundOn" IsChecked="True" Margin="0,0,0,8">Play a sound when an item is worth a look</CheckBox>
+              <CheckBox x:Name="CheckUpd" IsChecked="True" Margin="0,0,0,8" ToolTip="Asks github.com once a day if there is a new version. Nothing is installed until you click Update now.">Check for new versions</CheckBox>
+              <CheckBox x:Name="Hide" IsChecked="True" Margin="0,0,0,8">Hide the comparison after 90 seconds</CheckBox>
+              <CheckBox x:Name="Toast" IsChecked="True" Margin="0,0,0,8">Quick verdict when you press Ctrl+C</CheckBox>
+              <TextBlock Text="Quick verdict position" Foreground="#a09684" Margin="0,0,0,4"/>
+              <ComboBox x:Name="ToastPos" Margin="0,0,0,8"/>
+              <TextBlock Text="Act you are in (sets the resistance penalty):" Foreground="#a09684" Margin="0,0,0,4"/>
+              <ComboBox x:Name="Act" Width="120" HorizontalAlignment="Left"/>
+              <TextBlock Text="Guide step:" Foreground="#a09684" Margin="0,8,0,4"/>
+              <ComboBox x:Name="Step" Width="180" HorizontalAlignment="Left"/>
+              <TextBlock x:Name="VerText" Foreground="#a09684" FontSize="11" Margin="0,10,0,0"/>
+              <Button x:Name="ShowWelcome" Padding="10,3" HorizontalAlignment="Left" Margin="0,10,0,0">Show welcome again</Button>
+              <TextBlock Foreground="#a09684" FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0">Unofficial, not affiliated with Grinding Gear Games. Numbers by Path of Building Community.</TextBlock>
+              </StackPanel>
+            </Expander>
           </StackPanel>
-        </Expander>
+        </StackPanel>
       </StackPanel>
     </Border>
     <UniformGrid x:Name="Tabs" DockPanel.Dock="Top" Rows="1" Margin="4,10,4,0">
       <Button x:Name="TabItem" Style="{StaticResource Tab}">Now</Button>
       <Button x:Name="TabChar" Style="{StaticResource Tab}">Character</Button>
       <Button x:Name="TabGear" Style="{StaticResource Tab}">Gear</Button>
+      <Button x:Name="TabGuide" Style="{StaticResource Tab}">Guide</Button>
     </UniformGrid>
-    <TextBlock DockPanel.Dock="Bottom" HorizontalAlignment="Center" FontSize="11" Foreground="#8a8070" Margin="0,2,0,0">Exile Compass, a Path of Exile 2 helper by <Hyperlink x:Name="Author" NavigateUri="https://github.com/Buffa0" Foreground="#d8b26a">Buffa0</Hyperlink></TextBlock>
+    <TextBlock DockPanel.Dock="Bottom" HorizontalAlignment="Center" FontSize="11" Foreground="#a09684" Margin="0,2,0,0">Exile Compass, a Path of Exile 2 helper by <Hyperlink x:Name="Author" NavigateUri="https://github.com/Buffa0" Foreground="#d8b26a">Buffa0</Hyperlink></TextBlock>
     <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,4"><StackPanel x:Name="Body" Margin="4,4,8,4"/></ScrollViewer>
   </DockPanel>
   </Grid>
@@ -273,7 +356,7 @@ namespace Gv {
     } catch { Write-Log "taskbar name: $($_.Exception.Message)" }
   })
 } catch {}
-$ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','TabItem','TabChar','TabGear','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Q1','Q2','Q3','Body','Author','ShowWelcome','OnTop','SoundOn','CheckUpd','VerText','Live','UpdBar','UpdText','UpdNow','UpdLater') { $ui[$n] = $win.FindName($n) }
+$ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','GuideBar','GuideText','GuideAdd','GuideNo','TabItem','TabChar','TabGear','TabGuide','Cog','Settings','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Quests','Body','Author','ShowWelcome','OnTop','SoundOn','CheckUpd','VerText','Live','LiveChange','LiveBar','LiveDone','LiveRest','UpdBar','UpdText','UpdNow','UpdLater') { $ui[$n] = $win.FindName($n) }
 $ui.ShowWelcome.Add_Click({ Remove-Item -LiteralPath $welcomeFile -ErrorAction SilentlyContinue; Open-View { Show-Latest } })
 $ui.Author.Add_RequestNavigate({ param($s, $e) Start-Process 'https://github.com/Buffa0'; $e.Handled = $true })
 . (Join-Path $PSScriptRoot 'tema.ps1')
@@ -309,30 +392,34 @@ function Invoke-Engine($name, $arg = '') {
   if (-not $script:cache.ContainsKey($key)) { $script:cache[$key] = [Lua]::Call($name, [string]$arg) }
   $script:cache[$key]
 }
-# precomputes the heavy parts, one step at a time, so the tabs open instantly. True = did one part, there may be more
-function Invoke-Warm {
+# the next heavy part that is not worked out yet, or nothing
+function Get-WarmJob {
   $jobs = @(, @('Character', ''))
   if ($script:isMinion) { $jobs += , @('Minions', '') }
   $file = [string]$script:files[(Get-Step)]
   if ($file) { $jobs += , @('MissedSteps', $file) }
   $jobs += , @('NextUp', [string](Get-EngineStep))
-  foreach ($job in $jobs) {
-    if ($script:cache.ContainsKey("$($job[0])`n$($job[1])")) { continue }
-    $answer = Invoke-Engine $job[0] $job[1]
-    if ($job[0] -eq 'Minions') { [void](Get-TotalDps) }   # tells the engine how many skeletons you have, before anything is measured
-    if ($job[0] -eq 'MissedSteps' -and $answer) { Update-HomeLater }
-    return $true
-  }
+  foreach ($job in $jobs) { if (-not $script:cache.ContainsKey("$($job[0])`n$($job[1])")) { return , $job } }
   # the guide's gem advice, one skill at a time
   for ($k = 1; $file -and $k -le 30; $k++) {
     $arg = "$file`n`n$k"
     if ($script:cache.ContainsKey("AdviceCheck`n$arg")) { if ($script:cache["AdviceCheck`n$arg"] -eq 'END') { break }; continue }
-    $answer = Invoke-Engine 'AdviceCheck' $arg
-    if ($answer -eq 'END') { break }
-    if (Test-Lowers ($answer -split "`t")) { Update-HomeLater }
-    return $true
+    return , @('AdviceCheck', $arg)
   }
-  $false
+}
+# a part is worked out: keep it and redraw what depends on it
+function Complete-Warm($name, $arg, $answer) {
+  $script:cache["$name`n$arg"] = $answer
+  if ($name -eq 'Minions') { [void](Get-TotalDps) }   # tells the engine how many skeletons you have, before anything is measured
+  if ($name -eq 'MissedSteps' -and $answer) { Update-HomeLater }
+  if ($name -eq 'AdviceCheck' -and $answer -ne 'END' -and (Test-Lowers ($answer -split "`t"))) { Update-HomeLater }
+}
+# precomputes the heavy parts, one step at a time, so the tabs open instantly. True = did one part, there may be more
+function Invoke-Warm {
+  $job = Get-WarmJob
+  if (-not $job) { return $false }
+  Complete-Warm $job[0] $job[1] ([Lua]::Call($job[0], [string]$job[1]))
+  $true
 }
 # something new is worked out: redraw Now if it is the one showing
 function Update-HomeLater { if ($script:homeBox -and $script:view -eq 'item' -and -not $script:item) { Update-Home $script:homeBox } }
@@ -347,7 +434,7 @@ function Get-Advice($step) {
     if ($null -eq $answer -or $answer -eq 'END') { break }
     $f = $answer -split "`t"; if (Test-Lowers $f) { $lowers[$f[1]] = $f }
   }
-  foreach ($line in ((Invoke-Engine 'Advise' "$step`n$([int][bool]$ui.Q1.IsChecked)`n$file") -split "`n")) {
+  foreach ($line in ((Invoke-Engine 'Advise' "$step`n$([int][bool]$script:quests['King In The Mists'])`n$file") -split "`n")) {
     $f = $line -split "`t"
     $low = if ($f[1] -eq 'todo' -and $f[2] -eq 'Skills' -and $f[3] -match '^(.+?): add ') { $lowers[$Matches[1]] }
     if (-not $low) { $line; continue }
@@ -355,27 +442,48 @@ function Get-Advice($step) {
     "ADVICE`twarn`tSkills`t$($low[1]): $keep (the guide has this, but right now it would lower your total DPS from $('{0:N0}' -f [int]$low[4]) to $('{0:N0}' -f [int]$low[5]))"
   }
 }
+# the heavy parts run on their own thread; these timers only start them and pick up the answers.
+# gen goes up when the character or the counts change, so an answer for the old one is thrown away
+$script:gen = 0; $script:warmJob = $null; $script:powerJob = $null; $script:cmpJob = $null
 $script:warm = New-Object Windows.Threading.DispatcherTimer
-$script:warm.Interval = [TimeSpan]::FromMilliseconds(1500)
+$script:warm.Interval = [TimeSpan]::FromMilliseconds(250)
 $script:warm.Add_Tick({
   try {
     if (-not $script:loaded) { return }
-    if (Invoke-Warm) { return }
-    $script:warm.Stop()
+    $j = $script:warmJob
+    if ($j) {
+      if (-not $j.Done) { return }
+      $script:warmJob = $null
+      if ($j.Gen -eq $script:gen) {
+        if ($j.Error) { throw $j.Error }
+        Complete-Warm $j.Fn $j.Arg $j.Result
+      }
+    }
+    $next = Get-WarmJob
+    if ($next) { $script:warmJob = [Lua]::Begin($next[0], [string]$next[1], $script:gen) } else { $script:warm.Stop() }
   } catch { $script:warm.Stop(); Write-Log "precompute: $($_.Exception.Message)" }
 })
 # next passives are computed in the background, one slice at a time, until something changes
 $script:passBox = $null; $script:homeBox = $null
 $script:isMinion = $true   # set on every load: the Spirit and minion boxes are only shown for minion builds
 $script:power = New-Object Windows.Threading.DispatcherTimer
-$script:power.Interval = [TimeSpan]::FromMilliseconds(300)
+$script:power.Interval = [TimeSpan]::FromMilliseconds(250)
 $script:power.Add_Tick({
   try {
     if (-not $script:loaded) { return }
-    if ([Lua]::Call('PowerStep', '') -eq '0') { $script:power.Stop(); if ($script:passBox) { Update-Passives $script:passBox }; Update-HomeLater }
+    $j = $script:powerJob
+    if ($j) {
+      if (-not $j.Done) { return }
+      $script:powerJob = $null
+      if ($j.Gen -eq $script:gen) {
+        if ($j.Error) { throw $j.Error }
+        if ($j.Result -eq '0') { $script:power.Stop(); if ($script:passBox) { Update-Passives $script:passBox }; Update-HomeLater; return }
+      }
+    }
+    $script:powerJob = [Lua]::Begin('PowerStep', '', $script:gen)
   } catch { $script:power.Stop(); Write-Log "passives: $($_.Exception.Message)" }
 })
-function Clear-Cache { $script:cache = @{}; $script:warm.Stop(); $script:warm.Start(); $script:power.Stop(); $script:power.Start() }
+function Clear-Cache { $script:gen++; $script:warmJob = $null; $script:powerJob = $null; $script:cache = @{}; $script:warm.Stop(); $script:warm.Start(); $script:power.Stop(); $script:power.Start() }
 function Get-Brush($c) { [Windows.Media.BrushConverter]::new().ConvertFromString($c) }
 function New-Text($text, $color = '#e8e0d0', $size = 14, [switch]$Bold) {
   $t = New-Object Windows.Controls.TextBlock -Property @{ Text = $text; Foreground = (Get-Brush $color); FontSize = $size; TextWrapping = 'Wrap' }
@@ -402,7 +510,7 @@ function New-Grid([string[]]$widths) {
 function New-Head($title, $sub) {
   $p = New-Object Windows.Controls.StackPanel
   [void]$p.Children.Add((New-Text $title '#d8b26a' 12 -Bold))
-  if ($sub) { $t = New-Text $sub '#8a8070' 11; $t.Margin = '0,1,0,4'; $t.TextWrapping = 'Wrap'; [void]$p.Children.Add($t) }
+  if ($sub) { $t = New-Text $sub '#a09684' 11; $t.Margin = '0,1,0,4'; $t.TextWrapping = 'Wrap'; [void]$p.Children.Add($t) }
   $p
 }
 function Add-Cell($grid, $el, $col, $row = 0) { [Windows.Controls.Grid]::SetColumn($el, $col); [Windows.Controls.Grid]::SetRow($el, $row); [void]$grid.Children.Add($el) }
@@ -418,18 +526,18 @@ function New-Row($cells, $back) {
 }
 function New-Table($title, $rows) {
   $stack = New-Object Windows.Controls.StackPanel
-  $head = @((New-Text $title '#d8b26a' 12 -Bold)) + @('NOW', 'NEW', 'CHANGE' | ForEach-Object { New-Text $_ '#8a8070' 10 -Bold })
+  $head = @((New-Text $title '#d8b26a' 12 -Bold)) + @('NOW', 'NEW', 'CHANGE' | ForEach-Object { New-Text $_ '#a09684' 10 -Bold })
   [void]$stack.Children.Add((New-Row $head '#00000000'))
   $n = 0
   foreach ($r in $rows) {
     $name = New-Text ($r[0] -replace ' \((DPS|DMG)\)$', '') '#e8e0d0' 14
     if ($r[0] -match '\((DPS|DMG)\)$') {
       $unit = New-Object Windows.Documents.Run "  $($Matches[1])"
-      $unit.Foreground = Get-Brush '#8a8070'; $unit.FontSize = 10
+      $unit.Foreground = Get-Brush '#a09684'; $unit.FontSize = 10
       $name.Inlines.Add($unit)
     }
     $same = [Math]::Abs($r[4]) -lt 0.05
-    $delta = New-Text $(if ($same) { [string][char]0x2013 } else { $r[3] }) $(if ($same) { '#6d6455' } else { Get-Tone $r[4] }) 14 -Bold
+    $delta = New-Text $(if ($same) { [string][char]0x2013 } else { $r[3] }) $(if ($same) { '#a09684' } else { Get-Tone $r[4] }) 14 -Bold
     $cells = @($name, (New-Text $r[1] '#a09684' 14), (New-Text $r[2] '#ffffff' 14 -Bold), $delta)
     if ($r.Count -gt 5) { $cells += New-Text $r[5] (Get-Tone $r[4]) 12 }
     [void]$stack.Children.Add((New-Row $cells $(if ($n++ % 2) { '#00000000' } else { '#22d9bd80' })))
@@ -454,6 +562,34 @@ function Get-Guides {
     $all[$name] += @{ title = $title; order = $order; file = $f.FullName }
   }
   $all
+}
+# a browser names a second download "name (1).build"
+function Get-BuildTarget($path) { ([IO.Path]::GetFileNameWithoutExtension($path) -replace ' \(\d+\)$', '') + '.build' }
+function Get-GuideName($file) {
+  $base = [IO.Path]::GetFileNameWithoutExtension($file)
+  if ($base -match '^(.+?) (\d+) (.+)$') { $Matches[1] } elseif ($base -match '^(.+) - (.+)$') { $Matches[1] } else { $base }
+}
+# build files in Downloads that are not in the Build Planner folder yet, or are newer than the copy there
+function Find-NewBuilds($downloads, $planner, $declined) {
+  $seen = @{}
+  foreach ($f in @(Get-ChildItem -LiteralPath $downloads -Filter *.build -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)) {
+    $file = Get-BuildTarget $f.Name
+    if ($seen.ContainsKey($file)) { continue }
+    $seen[$file] = $true
+    $key = "$($f.Name)|$($f.LastWriteTimeUtc.Ticks)"
+    if ($declined -contains $key) { continue }
+    $old = Get-Item -LiteralPath (Join-Path $planner $file) -ErrorAction SilentlyContinue
+    if ($old -and ($f.LastWriteTime -le $old.LastWriteTime -or (Get-FileHash -LiteralPath $f.FullName).Hash -eq (Get-FileHash -LiteralPath $old.FullName).Hash)) { continue }
+    try { $j = [IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8).TrimStart([char]0xFEFF) | ConvertFrom-Json } catch { continue }
+    if (-not ($j.PSObject.Properties.Name -match '^(passives|skills|inventory_slots)$')) { continue }
+    @{ path = $f.FullName; file = $file; key = $key; update = [bool]$old }
+  }
+}
+# copies the files (the originals stay) and gives the name of the last guide
+function Add-BuildFiles($items, $planner) {
+  [void](New-Item -ItemType Directory -Force $planner)
+  foreach ($i in $items) { Copy-Item -LiteralPath $i.path -Destination (Join-Path $planner $i.file) -Force }
+  Get-GuideName @($items)[-1].file
 }
 function ConvertTo-Stat($t) {
   $t = $t -replace 'local_energy_shield_\+% \(local\)', '% energy shield' -replace 'local_energy_shield \(local\)', 'energy shield' -replace 'Pseudo ', '' -replace ' \(local\)', ''
@@ -503,7 +639,7 @@ $slotNames = @{ 'Weapon' = 'Weapon'; 'Offhand' = 'Offhand'; 'Helmet' = 'Helmet';
 function Set-Tab($view) {
   $script:view = $view
   $ui.Chips.Visibility = 'Collapsed'
-  foreach ($pair in @(@('item', 'TabItem'), @('char', 'TabChar'), @('gear', 'TabGear'))) {
+  foreach ($pair in @(@('item', 'TabItem'), @('char', 'TabChar'), @('gear', 'TabGear'), @('guide', 'TabGuide'))) {
     $on = $pair[0] -eq $view
     $ui[$pair[1]].Background = if ($on) { $theme.Red } else { $theme.Stone }
     $ui[$pair[1]].Foreground = Get-Brush $(if ($on) { '#ffe7b0' } else { '#a7987b' })
@@ -511,11 +647,11 @@ function Set-Tab($view) {
   }
 }
 
-function New-Tile($label, $value, $color, $sub) {
+function New-Tile($label, $value, $color, $sub, $subColor = '#a09684') {
   $s = New-Object Windows.Controls.StackPanel
   $l = New-Text $label.ToUpper() '#a09684' 10 -Bold; $l.TextAlignment = 'Center'; [void]$s.Children.Add($l)
   $v = New-Text "$value" $color 22 -Bold; $v.TextAlignment = 'Center'; $v.Effect = New-Glow "$color" 9; [void]$s.Children.Add($v)
-  if ($sub) { $t = New-Text $sub '#6d6455' 11; $t.TextAlignment = 'Center'; [void]$s.Children.Add($t) }
+  if ($sub) { $t = New-Text $sub $subColor 11; $t.TextAlignment = 'Center'; [void]$s.Children.Add($t) }
   $b = New-Box $s; $b.Margin = '3'; $b.Padding = '4,6'; $b
 }
 function New-TileRow($tiles) {
@@ -546,7 +682,7 @@ function Reset-Counts($names) {
 }
 
 function New-Fold($header, $content) {
-  New-Object Windows.Controls.Expander -Property @{ Header = $header; Content = $content; Foreground = (Get-Brush '#d9bd80'); Margin = '0,4,0,4' }
+  New-Object Windows.Controls.Expander -Property @{ Header = "$header".ToUpper(); Content = $content; Foreground = (Get-Brush '#d9bd80'); Margin = '0,4,0,4' }
 }
 function Add-Head($text) { $t = New-Text "$([char]0x25C6)  $text  $([char]0x25C6)" '#c9a862' 12 -Bold; $t.TextAlignment = 'Center'; $t.Margin = '0,8,0,6'; [void]$ui.Body.Children.Add($t) }
 
@@ -602,7 +738,7 @@ function Add-Spirit($rows, $mine, $spirit, $used) {
     foreach ($tip in $tips) { [void]$stack.Children.Add((New-Text $tip '#e8c46a' 13)) }
   }
   $hand = @($mine | Where-Object { $_.skeleton -and $script:counts.ContainsKey($_.name) })
-  $n = New-Text $(if ($hand.Count) { 'You set the skeleton count yourself.' } else { 'The skeleton count is computed automatically. Change it with minus and plus below.' }) '#8a8070' 11; $n.Margin = '0,4,0,0'; [void]$stack.Children.Add($n)
+  $n = New-Text $(if ($hand.Count) { 'You set the skeleton count yourself.' } else { 'The skeleton count is computed automatically. Change it with minus and plus below.' }) '#a09684' 11; $n.Margin = '0,4,0,0'; [void]$stack.Children.Add($n)
   if ($hand.Count) {
     $reset = New-Object Windows.Controls.Button -Property @{ Content = 'Auto'; FontSize = 11; Padding = '8,3'; HorizontalAlignment = 'Left'; Margin = '0,4,0,0' }
     $reset.ToolTip = 'Compute the skeleton count automatically again.'
@@ -670,7 +806,7 @@ function Add-AttackDps {
     [Windows.Controls.Grid]::SetColumnSpan($back, 2); Add-Cell $g $back 0 1
     [void]$top.Children.Add($g)
   }
-  if ($d.mode -ne 'full') { $n = New-Text 'Only your main skill is counted. Tick the skills you use together below to get a Full DPS.' '#8a8070' 11; $n.Margin = '0,8,0,0'; $n.TextWrapping = 'Wrap'; [void]$top.Children.Add($n) }
+  if ($d.mode -ne 'full') { $n = New-Text 'Only your main skill is counted. Tick the skills you use together below to get a Full DPS.' '#a09684' 11; $n.Margin = '0,8,0,0'; $n.TextWrapping = 'Wrap'; [void]$top.Children.Add($n) }
   [void]$ui.Body.Children.Add((New-Box $top))
   # choose which skills count in Full DPS (kept in the profile, nothing is changed in Path of Building)
   $pick = New-Object Windows.Controls.StackPanel
@@ -687,6 +823,26 @@ function Add-AttackDps {
   $fold = New-Fold 'Choose skills for Full DPS' (New-Box $pick '#27210f' '#d8b26a')
   if ($script:fullOpen) { $fold.IsExpanded = $true; $script:fullOpen = $false }
   [void]$ui.Body.Children.Add($fold)
+}
+# how much of the total Pain Offering gives: a bar with the part without it and the bonus
+function Add-OfferBar($box, $with, $without) {
+  $bonus = $with - $without
+  if ($without -le 0 -or [Math]::Round($bonus) -eq 0) {
+    $t = New-Text 'Pain Offering adds nothing right now' '#a2937a' 12; $t.TextAlignment = 'Center'; $t.Margin = '0,0,0,4'; [void]$box.Children.Add($t); return
+  }
+  $good = $bonus -gt 0
+  $g = New-Grid "$([Math]::Round([Math]::Min($with, $without)))*", '2', "$([Math]::Round([Math]::Abs($bonus)))*"
+  $g.Height = 9; $g.Margin = '24,4,24,0'
+  $base = New-Object Windows.Controls.Border -Property @{ Background = (Get-Brush '#8a7a5c'); CornerRadius = '5,0,0,5' }
+  $extra = New-Object Windows.Controls.Border -Property @{ Background = (Get-Brush $(if ($good) { '#e8872c' } else { '#7a3a33' })); CornerRadius = '0,5,5,0' }
+  if ($good) { $extra.Effect = New-Glow '#ff7a1c' 10 }
+  Add-Cell $g $base 0; Add-Cell $g $extra 2; [void]$box.Children.Add($g)
+  $d = New-Object Windows.Controls.DockPanel; $d.Margin = '24,5,24,4'
+  $sign = if ($good) { '+' } else { '-' }
+  $gain = New-Text ("$sign{0:N0} ($sign{1:N0} %) Pain Offering" -f [Math]::Abs($bonus), [Math]::Abs($bonus / $without * 100)) $(if ($good) { '#f0a055' } else { '#e8766b' }) 12 -Bold
+  [Windows.Controls.DockPanel]::SetDock($gain, 'Right'); [void]$d.Children.Add($gain)
+  [void]$d.Children.Add((New-Text ("{0:N0} without it" -f $without) '#b4a88e' 12))
+  [void]$box.Children.Add($d)
 }
 function Add-Dps {
   if (-not $script:isMinion) { Add-AttackDps; return }
@@ -715,8 +871,8 @@ function Add-Dps {
   $big = New-Text ("{0:N0}" -f $(if ($takes) { $with } else { $without })) '#ffffff' 46 -Bold
   $big.TextAlignment = 'Center'; $big.Foreground = New-Linear 90 @('#fffdf4', 0.0, '#ffdd92', 0.6, '#c98a2c', 1.0); $big.Effect = New-Glow '#ff7a1c' 20
   [void]$top.Children.Add($big)
-  $u = New-Text $(if ($takes) { "with Pain Offering   $([char]0x25C6)   $('{0:N0}' -f $without) without" } else { 'all minions' }) '#a2937a' 12
-  $u.TextAlignment = 'Center'; $u.Margin = '0,0,0,4'; [void]$top.Children.Add($u)
+  if ($takes) { Add-OfferBar $top $with $without }
+  else { $u = New-Text 'all minions' '#a2937a' 12; $u.TextAlignment = 'Center'; $u.Margin = '0,0,0,4'; [void]$top.Children.Add($u) }
   $sorted = @($mine | Sort-Object { $(if ($takes) { $_.with } else { $_.without }) * $_.n } -Descending)
   $max = ($sorted | ForEach-Object { $(if ($takes) { $_.with } else { $_.without }) * $_.n } | Measure-Object -Maximum).Maximum
   foreach ($r in $sorted) {
@@ -823,10 +979,11 @@ function Show-Character {
     $v = New-Text $r[1] '#ffffff' 13 -Bold; $v.TextAlignment = 'Right'; Add-Cell $g $v 1
     [void]$stack.Children.Add((New-Object Windows.Controls.Border -Property @{ Child = $g; Background = (Get-Brush $(if ($n++ % 2) { '#00000000' } else { '#22d9bd80' })); CornerRadius = '4'; Padding = '8,5' }))
   }
-  if ($n) { [void]$sbox.Children.Add((New-Fold 'More stats' $stack)) }
+  if ($n) { [void]$sbox.Children.Add((New-Fold 'MORE STATS' $stack)) }
   $sf = New-Fold "STATS  level $($info.top[0][1])" $sbox; $sf.IsExpanded = $true
   [void]$ui.Body.Children.Add($sf)
   Add-Dps
+  Add-History
 }
 
 function Get-PictureDir($step) {
@@ -856,7 +1013,7 @@ function Update-Passives($box) {
     Add-Cell $g $col 1
     [void]$box.Children.Add($g)
   }
-  if ($waiting) { $w = New-Text 'Computing the best according to Path of Building...' '#8a8070' 11; $w.Margin = '0,4,0,0'; [void]$box.Children.Add($w) }
+  if ($waiting) { $w = New-Text 'Computing the best according to Path of Building...' '#a09684' 11; $w.Margin = '0,4,0,0'; [void]$box.Children.Add($w) }
   elseif (-not $items.Count) { [void]$box.Children.Add((New-Text 'No passives to suggest right now.' '#c9c0ad' 12)) }
 }
 function Add-Passives {
@@ -876,8 +1033,6 @@ function Show-Gear {
   if ($script:guideName) { Import-Guide $script:guideName }
   $ui.Body.Children.Clear()
   Add-NextUp (Get-Step)
-  Add-GuideCheck $step
-  Add-Passives
   if (-not $guide.Count) { return }
   $lookFor = New-Object Windows.Controls.StackPanel
   foreach ($slot in $guide[$step].Keys) {
@@ -894,13 +1049,24 @@ function Show-Gear {
     $header = $slotNames[$slot] + $(if ($g.base) { "   $([char]0x25C6)   $($g.base)" })
     [void]$lookFor.Children.Add((New-Fold $header $stack))
   }
-  [void]$ui.Body.Children.Add((New-Fold 'What to look for' $lookFor))
+  $fold = New-Fold "What to look for  ($step)" $lookFor; $fold.IsExpanded = $true
+  [void]$ui.Body.Children.Add($fold)
+}
+function Show-Plan {
+  Set-Tab 'guide'
+  $step = if ($script:browse) { $script:browse } else { Get-Step }
+  if ($script:guideName) { Import-Guide $script:guideName }
+  $ui.Body.Children.Clear()
+  Add-Passives
+  Add-GuideCheck $step
+  Add-ComingUp
+  if (-not $guide.Count) { return }
   # pick a step, like the tabs on Maxroll
   $wrap = New-Object Windows.Controls.WrapPanel
   foreach ($k in $guide.Keys) {
     $b = New-Object Windows.Controls.Button -Property @{ Content = $k; Tag = $k; FontSize = 11; Padding = '8,4'; Margin = '0,0,4,4' }
     if ($k -eq $step) { $b.Background = $theme.Red }
-    $b.Add_Click({ $script:browse = [string]$this.Tag; Show-Gear })
+    $b.Add_Click({ $script:browse = [string]$this.Tag; Show-Plan })
     [void]$wrap.Children.Add($b)
   }
   [void]$ui.Body.Children.Add((New-Fold "Guide step: $step" $wrap))
@@ -914,7 +1080,7 @@ function Show-Gear {
     $img = New-Object Windows.Controls.Image -Property @{ Source = $bmp; Stretch = 'Uniform'; Margin = '0,4,0,2' }
     [void]$pics.Children.Add($img)
     $del = New-Object Windows.Controls.Button -Property @{ Content = 'Remove the picture'; Tag = $file.FullName; FontSize = 11; Padding = '6,2'; HorizontalAlignment = 'Right'; Margin = '0,0,0,8' }
-    $del.Add_Click({ Remove-Item -LiteralPath ([string]$this.Tag) -Confirm:$false; Show-Gear })
+    $del.Add_Click({ Remove-Item -LiteralPath ([string]$this.Tag) -Confirm:$false; Show-Plan })
     [void]$pics.Children.Add($del)
   }
   $add = New-Object Windows.Controls.Button -Property @{ Content = 'Save picture from clipboard'; ToolTip = 'Take a screen clip with Win+Shift+S and click here'; HorizontalAlignment = 'Left'; Margin = '0,4,0,10' }
@@ -926,10 +1092,10 @@ function Show-Gear {
     $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder
     $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create([Windows.Clipboard]::GetImage()))
     $fs = [IO.File]::Create((Join-Path $target "$(Get-Date -Format 'yyyyMMdd-HHmmss').png")); $enc.Save($fs); $fs.Close()
-    Show-Gear
+    Show-Plan
   })
   [void]$pics.Children.Add($add)
-  [void]$ui.Body.Children.Add((New-Object Windows.Controls.Expander -Property @{ Header = 'Picture from Maxroll'; Content = $pics; Foreground = (Get-Brush '#a09684'); Margin = '0,4,0,0' }))
+  [void]$ui.Body.Children.Add((New-Object Windows.Controls.Expander -Property @{ Header = 'PICTURE FROM MAXROLL'; Content = $pics; Foreground = (Get-Brush '#a09684'); Margin = '0,4,0,0' }))
 }
 
 # the last step whose level you have reached; after ascendancy never the very first
@@ -949,7 +1115,7 @@ function Get-Tip($slot) {
   $g = if ($slots) { $slots[$key] }
   if ($g) { (@($g.stats | Select-Object -First 2) -replace '^\* ', '') -join ', ' }
 }
-function Update-Guide { if ($script:view -eq 'gear') { Show-Gear } }
+function Update-Guide { if ($script:view -eq 'gear') { Show-Gear } elseif ($script:view -eq 'guide') { Show-Plan } }
 $script:level = 1
 # ---------------- checklist: itemets mods mot guidens lista ----------------
 # numbers, ranges and markers are removed, so the item's lines and the guide's can be compared
@@ -1000,7 +1166,7 @@ function New-CheckBoxList($item) {
   for ($i = 0; $i -lt $g.stats.Count; $i++) {
     $must = $g.stats[$i].StartsWith('* ')
     $mark = if ($hits[$i]) { [string][char]0x2713 } else { [string][char]0x2717 }
-    $color = if ($hits[$i]) { '#7fc97f' } elseif ($must) { '#e8766b' } else { '#6d6455' }
+    $color = if ($hits[$i]) { '#7fc97f' } elseif ($must) { '#e8766b' } else { '#a09684' }
     $row = New-Grid '22', '*'; $row.Margin = '0,3,0,0'
     Add-Cell $row (New-Text $mark $color 13 -Bold) 0
     Add-Cell $row (New-Text "$($i + 1).  $($g.stats[$i] -replace '^\* ', '')$(if ($must) { '   (required)' })" $color 13) 1
@@ -1009,6 +1175,20 @@ function New-CheckBoxList($item) {
   New-Box $stack
 }
 
+# with two slots to choose from (rings): which one the item is better in, from the engine's verdict lines
+function Get-BestSlot($text) {
+  $rank = @{ take = 3; mixed = 2; same = 1; keep = 0 }; $slots = @(); $cur = $null
+  foreach ($line in ($text -split "`n")) {
+    $f = $line -split "`t"
+    if ($f[0] -eq 'SLOT') { $cur = @{ slot = $f[1]; worn = $f[2] }; $slots += , $cur }
+    elseif ($f[0] -eq 'VERDICT' -and $cur) { $cur.v = $f[1]; $cur.score = [double]$f[2] + [double]$f[3] }
+  }
+  if ($slots.Count -lt 2) { return }
+  $best = $slots | Sort-Object { $rank[$_.v] * 1000 + $_.score } -Descending | Select-Object -First 1
+  if ($best.v -eq 'take') { "Best swap: $($best.slot), in place of $($best.worn)." }
+  elseif ($best.v -eq 'mixed') { "Closest to worth it: $($best.slot), in place of $($best.worn). It has a cost, so check the table." }
+  else { 'Neither slot is clearly better with this item.' }
+}
 function Show-Result($text) {
   Set-Tab 'item'
   $ui.Body.Children.Clear()
@@ -1025,6 +1205,8 @@ function Show-Result($text) {
       'NEW' { $n = New-Text $f[1] '#e8e0d0' 17 -Bold; $n.Margin = '0,0,0,8'; [void]$ui.Body.Children.Add($n)
         $list = New-CheckBoxList $script:item
         if ($list) { [void]$ui.Body.Children.Add($list) }
+        $pick = Get-BestSlot $text
+        if ($pick) { [void]$ui.Body.Children.Add((New-Box (New-Text $pick '#e8e0d0' 13 -Bold) '#27210f' '#d8b26a')) }
         $url = Get-PriceUrl $script:item
         if ($url) {
           $b = New-Object Windows.Controls.Button -Property @{ Content = 'Check the price on trade'; Tag = $url; FontSize = 11; Padding = '8,3'; HorizontalAlignment = 'Left'; Margin = '0,0,0,8'; ToolTip = 'Searches for similar items on pathofexile.com' }
@@ -1032,7 +1214,7 @@ function Show-Result($text) {
           [void]$ui.Body.Children.Add($b)
         }
       }
-      'WARN' { [void]$ui.Body.Children.Add((New-Box (New-Text $f[1] '#f0b4ad' 13) '#2a1815' '#7a3a33')) }
+      'WARN' { $w = New-Box (New-Text $f[1] '#f0b4ad' 13) '#2a1815' '#7a3a33'; $w.Margin = '0,6,0,10'; [void]$ui.Body.Children.Add($w) }
       'SLOT' {
         . $flush; $dps = @(); $stats = @()
         [void]$ui.Body.Children.Add((New-Text "$($f[1]): compared with $($f[2])" '#a09684' 12))
@@ -1179,7 +1361,7 @@ function Update-Character([switch]$Force) {
   $f = Get-NewestBuild
   if (-not $f) { $ui.Title.Text = 'No saved character'; $ui.SyncInfo.Text = 'Import and save in PoB2 first.'; return $false }
   $penalty = -10 * $ui.Act.SelectedIndex
-  $quests = -join @('Q1','Q2','Q3' | ForEach-Object { [int][bool]$ui[$_].IsChecked })
+  $quests = Get-QuestText
   $key = "$($f.FullName)`n$penalty`n$quests`n$($script:logLevel)"
   $stamp = "$key|$($f.LastWriteTimeUtc.Ticks)"
   if (-not $Force -and $stamp -eq $script:loaded) { return $false }
@@ -1214,7 +1396,7 @@ function Set-Alert($msg) {
 function Update-View([switch]$Force) {
   try {
     $changed = Update-Character -Force:$Force
-    if ($changed) { if ($script:view -eq 'char') { Show-Character } elseif ($script:view -eq 'gear') { Show-Gear } elseif ($script:item) { Show-Result (Invoke-Engine 'Compare' $script:item) } elseif ($script:profile) { Show-Home } }
+    if ($changed) { if ($script:view -eq 'char') { Show-Character } elseif ($script:view -in 'gear', 'guide') { Update-Guide } elseif ($script:item) { Show-Result (Invoke-Engine 'Compare' $script:item) } elseif ($script:profile) { Show-Home } }
   } catch { Show-Message "Something went wrong:`n$($_.Exception.Message)" }
 }
 
@@ -1247,14 +1429,65 @@ function Sync-Core {
   $script:recent += , (Get-Date); $script:lastSync = Get-Date
   return "$($r[1]), level $($r[2])"
 }
-# one line that says what is going on: when everything was last updated, why, and when the next check comes
+function Format-Ago([TimeSpan]$span) {
+  if ($span.TotalSeconds -lt 60) { 'just now' } elseif ($span.TotalMinutes -lt 60) { "$([int][Math]::Floor($span.TotalMinutes)) min ago" } else { "$([int][Math]::Floor($span.TotalHours)) h ago" }
+}
+# "DPS up 8 %" for the status line; way is 1 for better, -1 for worse
+function Format-Change($name, $old, $new) {
+  if (-not $old -or -not $new) { return }
+  $way = [Math]::Sign([Math]::Round($new) - [Math]::Round($old))
+  if (-not $way) { return @{ text = "$name unchanged"; way = 0 } }
+  $p = [Math]::Abs(($new - $old) / $old * 100)
+  $n = if ($p -lt 0.5) { '<1' } else { '{0:N0}' -f $p }
+  @{ text = "$name $([char]$(if ($way -gt 0) { 0x25B2 } else { 0x25BC })) $n %"; way = $way }
+}
+# one line per sync that moved DPS or Def, with what the sync changed, in the profile's historik.txt
+function Save-History($oldDps, $newDps, $oldEhp, $newEhp) {
+  if (-not @($script:liveWhat | Where-Object { $_ -and $_.way }).Count) { return }
+  $what = try { [Lua]::Call('LastChanges', '') } catch { '' }
+  try { Add-Content -LiteralPath (Join-Path $script:pdir 'historik.txt') -Value (@((Get-Date).ToString('yyyy-MM-dd HH:mm'), $oldDps, $newDps, $oldEhp, $newEhp, $what) -join "`t") -Encoding UTF8 } catch {}
+}
+# "DPS 13,200 -> 14,260 (up 8 %)" as a coloured run
+function New-HistoryRun($name, $old, $new) {
+  $c = Format-Change $name ([double]$old) ([double]$new)
+  if (-not $c) { $run = New-Object Windows.Documents.Run "$name -     "; $run.Foreground = Get-Brush '#9a907e'; return $run }
+  $run = New-Object Windows.Documents.Run ("$name {0:N0} $([char]0x2192) {1:N0}  {2}     " -f [double]$old, [double]$new, ($c.text -replace '^\S+ ', ''))
+  $run.Foreground = Get-Brush $(if ($c.way -gt 0) { '#8fd48f' } elseif ($c.way -lt 0) { '#e8766b' } else { '#9a907e' })
+  $run
+}
+function Add-History {
+  $lines = @(Get-Content -LiteralPath (Join-Path $script:pdir 'historik.txt') -Encoding UTF8 -Tail 15 -ErrorAction SilentlyContinue)
+  if (-not $lines.Count) { return }
+  [array]::Reverse($lines)
+  $stack = New-Object Windows.Controls.StackPanel
+  [void]$stack.Children.Add((New-Text 'Every sync that changed your DPS or Def, newest first.' '#9a907e' 11))
+  foreach ($line in $lines) {
+    $f = $line -split "`t"
+    if ($f.Count -lt 6) { continue }
+    $head = New-Object Windows.Controls.TextBlock -Property @{ FontSize = 12; FontWeight = 'Bold'; TextWrapping = 'Wrap'; Margin = '0,8,0,0' }
+    $when = New-Object Windows.Documents.Run "$($f[0] -replace "^$((Get-Date).ToString('yyyy-MM-dd')) ", '')   "; $when.Foreground = Get-Brush '#9a907e'
+    $head.Inlines.Add($when); $head.Inlines.Add((New-HistoryRun 'DPS' $f[1] $f[2])); $head.Inlines.Add((New-HistoryRun 'Def' $f[3] $f[4]))
+    [void]$stack.Children.Add($head)
+    [void]$stack.Children.Add((New-Text $(if ($f[5]) { $f[5] } else { 'No details' }) '#e8e0d0' 12))
+  }
+  [void]$ui.Body.Children.Add((New-Fold 'HISTORY' (New-Box $stack)))
+}
+function Show-Change($parts) {
+  $ui.LiveChange.Inlines.Clear()
+  foreach ($c in @($parts | Where-Object { $_ })) {
+    $run = New-Object Windows.Documents.Run "$($c.text)     "
+    $run.Foreground = Get-Brush $(if ($c.way -gt 0) { '#8fd48f' } elseif ($c.way -lt 0) { '#e8766b' } else { '#a09684' })
+    [void]$ui.LiveChange.Inlines.Add($run)
+  }
+  $ui.LiveChange.Visibility = $(if ($ui.LiveChange.Inlines.Count) { 'Visible' } else { 'Collapsed' })
+}
+# one line with what changed, one with when, and a bar that fills until the next check
 function Update-Live {
   $now = Get-Date
-  $grey = '#8a8070'
-  if (-not $script:profile) { $ui.Live.Text = ''; return }
-  $when = if ($script:liveAt) { "Updated $($script:liveAt.ToString('HH:mm:ss'))" } else { 'Not updated yet' }
-  $what = if ($script:liveWhat) { " $([char]0xB7) $($script:liveWhat)" } else { '' }
-  $color = $grey
+  $grey = '#a09684'
+  if (-not $script:profile) { $ui.Live.Text = ''; Show-Change @(); $ui.LiveBar.Visibility = 'Collapsed'; return }
+  $when = if ($script:liveAt) { "Updated $(Format-Ago ($now - $script:liveAt))" } else { 'Not updated yet' }
+  $color = $grey; $done = $null
   if ($script:syncing) { $text = 'Updating...' }
   elseif (-not $script:playing) { $text = "Game not running $([char]0xB7) $when" }
   elseif (-not $ui.Auto.IsChecked) { $text = "Auto-update is off $([char]0xB7) $when"; $color = '#e8c46a' }
@@ -1262,14 +1495,22 @@ function Update-Live {
   elseif ($script:zoneAt) { $text = 'Area changed, updating...' }
   else {
     $left = [Math]::Max(0, [int](60 - ($now - $script:lastSync).TotalSeconds))
-    $text = "$when$what $([char]0xB7) next in $left s"
+    $text = "$when $([char]0xB7) next in $left s"
+    $done = [Math]::Max(0, [Math]::Min(60, 60 - $left))
   }
   $ui.Live.Text = $text; $ui.Live.Foreground = (Get-Brush $color)
-}# runs a sync with the status line showing "Updating", and reports what came of it
+  Show-Change $script:liveWhat
+  $ui.LiveBar.Visibility = $(if ($null -eq $done) { 'Collapsed' } else { 'Visible' })
+  if ($null -ne $done) {
+    $ui.LiveDone.Width = [Windows.GridLength]::new($done, 'Star'); $ui.LiveRest.Width = [Windows.GridLength]::new(60 - $done, 'Star')
+  }
+}
+# runs a sync with the status line showing "Updating", and reports what came of it
 function Invoke-LiveSync($why) {
   $script:liveWhy = $why; $script:syncing = $true; Update-Live
   $win.Dispatcher.Invoke([action]{}, [Windows.Threading.DispatcherPriority]::Render)
   $oldDps = $null; try { $oldDps = Get-TotalDps } catch {}
+  $oldEhp = $null; try { $oldEhp = [double][Lua]::Call('Ehp', '') } catch {}
   try {
     $who = Sync-Character
     Set-Alert ''
@@ -1278,22 +1519,20 @@ function Invoke-LiveSync($why) {
       Write-Log "sync ($why), changed: $who"
       Update-View -Force
       $newDps = $null; try { $newDps = Get-TotalDps } catch {}
-      $script:liveWhat = ''
-      if ($oldDps -and $newDps) {
-        if ([Math]::Round($oldDps) -ne [Math]::Round($newDps)) { $script:liveWhat = "DPS {0:N0} to {1:N0}" -f $oldDps, $newDps }
-        else { $script:liveWhat = 'DPS unchanged' }
-      }
+      $newEhp = $null; try { $newEhp = [double][Lua]::Call('Ehp', '') } catch {}
+      $script:liveWhat = @((Format-Change 'DPS' $oldDps $newDps), (Format-Change 'Def' $oldEhp $newEhp))
+      Save-History $oldDps $newDps $oldEhp $newEhp
     } else {
-      $script:liveWhat = 'nothing changed'
+      $script:liveWhat = @(@{ text = 'DPS and Def unchanged'; way = 0 })
       $ui.SyncInfo.Text = ($ui.SyncInfo.Text -replace 'synced .*$', "synced $($script:liveAt.ToString('HH:mm:ss'))")
     }
     return $who
   } finally { $script:syncing = $false; Update-Live }
 }
 # automatic sync: on area change in the game and once a minute
-$script:liveAt = $null; $script:liveWhy = ''; $script:liveWhat = ''; $script:syncing = $false
+$script:liveAt = $null; $script:liveWhy = ''; $script:liveWhat = @(); $script:syncing = $false
 $script:charName = ''; $script:changed = $false; $script:recent = @(); $script:lastSync = [datetime]::MinValue
-$script:pauseUntil = [datetime]::MinValue; $script:zoneAt = $null; $script:logPath = $null; $script:logPos = 0; $script:gameCheck = [datetime]::MinValue; $script:playing = $false
+$script:actLog = ''; $script:pauseUntil = [datetime]::MinValue; $script:zoneAt = $null; $script:logPath = $null; $script:logPos = 0; $script:gameCheck = [datetime]::MinValue; $script:playing = $false
 function Read-Level($text) {
   $f = Get-NewestBuild
   if (-not $f) { return }
@@ -1302,8 +1541,12 @@ function Read-Level($text) {
   }
 }
 function Read-Act($text) {
+  # the engine may be busy in the background: keep the lines for the next tick instead of making the window wait
+  $script:actLog += $text; $i = $null
+  if (-not [Lua]::TryCall('ActFromLog', $script:actLog, [ref]$i)) { return }
+  $script:actLog = ''
   # the act only increases: the penalty follows how far the character has come, and a new character starts over on its own profile
-  $i = "$([Lua]::Call('ActFromLog', [string]$text))"
+  $i = "$i"
   if ($i -ne '' -and [int]$i -gt $ui.Act.SelectedIndex) { $ui.Act.SelectedIndex = [int]$i }
 }
 # a new ascendancy shows up directly in the log, before the next sync
@@ -1393,6 +1636,7 @@ function Send-Counts {
   $text = @($all.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join "`n"
   if ($text -ceq $script:sentCounts) { return }
   $script:sentCounts = $text
+  $script:gen++; $script:warmJob = $null
   [void][Lua]::Call('SetCounts', $text)
   # only these answers depend on the count
   foreach ($k in @($script:cache.Keys)) { if ($k -match '^(Compare|NextUp|MissedSteps|AdviceCheck)') { $script:cache.Remove($k) } }
@@ -1405,6 +1649,50 @@ function Read-Value($file, $default = '') {
 function Save-Value($file, $value) { try { Set-Content -LiteralPath (Join-Path $script:pdir $file) -Value $value -Encoding UTF8 } catch {} }
 function Get-Profiles { @(Get-ChildItem -LiteralPath $profiles -Directory -ErrorAction SilentlyContinue | ForEach-Object Name | Sort-Object) }
 
+# quest rewards: name -> 1 (taken) or the number of the chosen option
+$script:quests = @{}; $script:questBoxes = @{}
+function Get-QuestText {
+  $t = @($script:quests.Keys | Sort-Object | ForEach-Object { "$_=$($script:quests[$_])" }) -join ';'
+  if ($t) { $t } else { '-' }
+}
+function Set-Quests($text) {
+  $script:quests = @{}
+  if ($text -match '^[01]+$') {
+    # the old file only had the three Spirit bosses
+    $i = 0
+    foreach ($n in 'King In The Mists', 'Ignagduk', 'Lythara') { if ($i -lt $text.Length -and $text[$i] -eq '1') { $script:quests[$n] = 1 }; $i++ }
+  } else {
+    foreach ($p in $text -split ';') { $k, $v = $p -split '=', 2; if ($v) { $script:quests[$k] = [int]$v } }
+  }
+  foreach ($k in $script:questBoxes.Keys) {
+    $c = $script:questBoxes[$k]
+    if ($c -is [Windows.Controls.CheckBox]) { $c.IsChecked = $script:quests.ContainsKey($k) } else { $c.SelectedIndex = [int]$script:quests[$k] }
+  }
+}
+function Save-Quest($name, $value) {
+  if ($script:loading) { return }
+  if ($value -gt 0) { $script:quests[$name] = $value } else { $script:quests.Remove($name) }
+  Save-Value 'quests.txt' (Get-QuestText)
+}
+foreach ($line in ([Lua]::Call('Quests', '') -split "`n")) {
+  $f = $line -split "`t"
+  if ($f[0] -ne 'QUEST') { continue }
+  $label = "$($f[2]), $($f[1])"
+  if ($f[4]) {
+    $c = New-Object Windows.Controls.CheckBox -Property @{ Content = "$($label): $($f[4])"; Tag = $f[1]; Margin = '0,0,0,6' }
+    $c.Add_Click({ Save-Quest ([string]$this.Tag) ([int][bool]$this.IsChecked) })
+  } else {
+    [void]$ui.Quests.Children.Add((New-Text $label '#a09684' 12))
+    $c = New-Object Windows.Controls.ComboBox -Property @{ Tag = $f[1]; Margin = '0,2,0,8' }
+    [void]$c.Items.Add('Not taken')
+    foreach ($o in $f[5..($f.Count - 1)]) { [void]$c.Items.Add($o) }
+    $c.SelectedIndex = 0
+    $c.Add_SelectionChanged({ Save-Quest ([string]$this.Tag) $this.SelectedIndex })
+  }
+  $script:questBoxes[$f[1]] = $c
+  [void]$ui.Quests.Children.Add($c)
+}
+
 function Switch-Profile($name) {
   $script:loading = $true
   try {
@@ -1414,8 +1702,7 @@ function Switch-Profile($name) {
     $script:charName = Read-Value 'namn.txt'
     $script:ascended = (Read-Value 'klass.txt') -match '\d$'
     $ui.Act.SelectedIndex = [int](Read-Value 'akt.txt' 0)
-    $q = (Read-Value 'quests.txt' '100').PadRight(3, '0')
-    $ui.Q1.IsChecked = $q[0] -eq '1'; $ui.Q2.IsChecked = $q[1] -eq '1'; $ui.Q3.IsChecked = $q[2] -eq '1'
+    Set-Quests (Read-Value 'quests.txt' '100')
     $script:counts = @{}
     $countPath = Join-Path $script:pdir 'antal.txt'
     if (Test-Path -LiteralPath $countPath) { Get-Content -LiteralPath $countPath -Encoding UTF8 | ForEach-Object { $k, $v = $_ -split '=', 2; if ($v) { $script:counts[$k] = [int]$v } } }
@@ -1496,7 +1783,7 @@ $ui.Guide.Add_SelectionChanged({
   if ($name -eq $script:guideName) { return }
   $script:loading = $true
   try { Save-Value 'guide.txt' $name; Set-Guide $name; $script:browse = $null } finally { $script:loading = $false }
-  Open-View { if ($script:view -eq 'gear') { Show-Gear } elseif ($script:view -eq 'item' -and -not $script:item -and $script:profile) { Show-Home } }
+  Open-View { if ($script:view -in 'gear', 'guide') { Update-Guide } elseif ($script:view -eq 'item' -and -not $script:item -and $script:profile) { Show-Home } }
 })
 $ui.AddGuide.Add_Click({
   Open-View {
@@ -1505,18 +1792,49 @@ $ui.AddGuide.Add_Click({
     $down = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads'
     if (Test-Path -LiteralPath $down) { $dlg.InitialDirectory = $down }
     if (-not $dlg.ShowDialog()) { return }
-    [void](New-Item -ItemType Directory -Force $planner)
-    $last = ''
-    foreach ($f in $dlg.FileNames) { Copy-Item -LiteralPath $f -Destination $planner -Force; $last = [IO.Path]::GetFileNameWithoutExtension($f) }
-    $name = if ($last -match '^(.+?) (\d+) (.+)$') { $Matches[1] } elseif ($last -match '^(.+) - (.+)$') { $Matches[1] } else { $last }
-    $script:loading = $true
-    try { Save-Value 'guide.txt' $name; Set-Guide $name; $script:browse = $null } finally { $script:loading = $false }
-    Write-Log "guide added: $name"
-    if ($script:view -eq 'gear') { Show-Gear } elseif ($script:view -eq 'item' -and -not $script:item -and $script:profile) { Show-Home }
+    Use-Guide (Add-BuildFiles @($dlg.FileNames | ForEach-Object { @{ path = $_; file = Get-BuildTarget $_ } }) $planner)
   }
 })
+function Use-Guide($name) {
+  $script:loading = $true
+  try { Save-Value 'guide.txt' $name; Set-Guide $name; $script:browse = $null } finally { $script:loading = $false }
+  Write-Log "guide added: $name"
+  if ($script:view -in 'gear', 'guide') { Update-Guide } elseif ($script:view -eq 'item' -and -not $script:item -and $script:profile) { Show-Home } elseif (-not $script:profile) { Show-Start }
+}
+# build files the user has downloaded (the program never downloads them itself) are offered in a bar
+$downloads = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads'
+$declinedFile = Join-Path $PSScriptRoot 'builds-nej.txt'
+$script:offered = @(); $script:nextScan = Get-Date
+function Show-BuildOffer($found) {
+  $script:offered = @($found)
+  if (-not $script:offered.Count) { $ui.GuideBar.Visibility = 'Collapsed'; return }
+  $names = @($script:offered | ForEach-Object { Get-GuideName $_.file } | Sort-Object -Unique) -join ', '
+  $count = if ($script:offered.Count -eq 1) { '1 file' } else { "$($script:offered.Count) files" }
+  $ui.GuideText.Text = if (@($script:offered | Where-Object { -not $_.update }).Count) {
+    "New build guide in your Downloads folder: $names ($count). Add it, so Exile Compass can show you what to get next?"
+  } else {
+    "A newer version of the guide $names is in your Downloads folder ($count). Replace the one you have?"
+  }
+  $ui.GuideBar.Visibility = 'Visible'
+}
+function Update-Downloads {
+  if ((Get-Date) -lt $script:nextScan) { return }
+  $script:nextScan = (Get-Date).AddSeconds(3)
+  $declined = @(if (Test-Path -LiteralPath $declinedFile) { Get-Content -LiteralPath $declinedFile -Encoding UTF8 })
+  Show-BuildOffer @(Find-NewBuilds $downloads $planner $declined)
+}
+$ui.GuideAdd.Add_Click({
+  Open-View {
+    $name = Add-BuildFiles $script:offered $planner
+    Show-BuildOffer @()
+    Use-Guide $name
+  }
+})
+$ui.GuideNo.Add_Click({
+  try { Add-Content -LiteralPath $declinedFile -Value @($script:offered | ForEach-Object { $_.key }) -Encoding UTF8 } catch {}
+  Show-BuildOffer @()
+})
 $ui.Act.Add_SelectionChanged({ if (-not $script:loading) { Save-Value 'akt.txt' $ui.Act.SelectedIndex } })
-foreach ($q in 'Q1', 'Q2', 'Q3') { $ui[$q].Add_Click({ Save-Value 'quests.txt' (-join @('Q1', 'Q2', 'Q3' | ForEach-Object { [int][bool]$ui[$_].IsChecked })) }) }
 $ui.NewFetch.Add_Click({ Open-View { Get-Chars } })
 $ui.NewMake.Add_Click({ Open-View {
   if (-not $ui.NewChar.SelectedItem) { Get-Chars; return }
@@ -1597,7 +1915,7 @@ function ConvertTo-TradeLink($league, $query) {
 function Get-PriceUrl($item) {
   $leagueFile = Join-Path $script:pdir 'liga.txt'
   if (-not (Test-Path $leagueFile)) { return $null }
-  $rows = @([Lua]::Call('PriceQuery', $item) -split "`n")
+  $rows = @((Invoke-Engine 'PriceQuery' $item) -split "`n")
   $head = $rows[0] -split "`t"
   if ($head[0] -ne 'PRICE') { return $null }
   $query = @{ status = @{ option = 'securable' }; stats = @(@{ type = 'and'; filters = @() }) }
@@ -1612,6 +1930,11 @@ function Get-PriceUrl($item) {
   ConvertTo-TradeLink ((Get-Content $leagueFile -TotalCount 1 -Encoding UTF8).Trim()) $query
 }
 
+# the engine's short reason for a weak slot, said in full for the Now tab
+function Get-ItemWhy($why) {
+  if ($why -match '^gives (.+) compared with an empty slot$') { "Compared with an empty slot, what you wear there gives $($Matches[1]). A better one helps." }
+  elseif ($why -match 'empty') { 'You have nothing in this slot.' } else { $why }
+}
 function Add-NextUp($step) {
   $rows = @((Invoke-Engine 'NextUp' (Get-EngineStep)) -split "`n" | Where-Object { $_.StartsWith('NEXT') })
   if (-not $rows.Count) { [void]$ui.Body.Children.Add((New-Box (New-Text 'No item stands out as weak right now.' '#c9c0ad' 13))); return }
@@ -1645,7 +1968,7 @@ function Add-GuideCheck($step) {
     if (-not $cats.Contains($f[2])) { $cats[$f[2]] = @() }
     $cats[$f[2]] += , @($f[1], $(if ($f[1] -eq 'none') { 'No guide chosen. Pick a guide for the character under Settings.' } else { $f[3] }))
   }
-  $look = @{ ok = @([string][char]0x2713, '#7fc97f', '#a09684'); todo = @([string][char]0x25CB, '#e8c46a', '#e8e0d0'); warn = @('!', '#e8766b', '#f0b4ad'); next = @([string][char]0x2192, '#8a8070', '#c9c0ad'); none = @('i', '#8a8070', '#c9c0ad') }
+  $look = @{ ok = @([string][char]0x2713, '#7fc97f', '#a09684'); todo = @([string][char]0x25CB, '#e8c46a', '#e8e0d0'); warn = @('!', '#e8766b', '#f0b4ad'); next = @([string][char]0x2192, '#a09684', '#c9c0ad'); none = @('i', '#a09684', '#c9c0ad') }
   if (-not $cats.Count) { return }
   $stack = New-Object Windows.Controls.StackPanel
   [void]$stack.Children.Add((New-Head 'TO DO' 'From your guide and your character'))
@@ -1660,7 +1983,7 @@ function Add-GuideCheck($step) {
       if ($main -match '^(.*?)\s*\((the guide has[^)]*)\)$') { $main = $Matches[1]; $quiet = $Matches[2].Substring(0, 1).ToUpper() + $Matches[2].Substring(1) }
       $colx = New-Object Windows.Controls.StackPanel
       [void]$colx.Children.Add((New-Text $main $style[2] 13))
-      if ($quiet) { [void]$colx.Children.Add((New-Text $quiet '#8a8070' 11)) }
+      if ($quiet) { [void]$colx.Children.Add((New-Text $quiet '#a09684' 11)) }
       Add-Cell $g $colx 1
       if ($n++ -lt 3) { [void]$stack.Children.Add($g) } else { [void]$more.Children.Add($g) }
     }
@@ -1695,7 +2018,7 @@ function Add-Welcome {
   $intro.TextWrapping = 'Wrap'; $intro.Margin = '0,3,0,4'; [void]$s.Children.Add($intro)
   $points = @(
     @('1', 'Compare any item', 'Hover over it in the game and press Ctrl+C. You see if it beats what you wear.'),
-    @('2', 'See what to do next', 'The Now tab lists the next passive point, the item to swap and gems you are missing.'),
+    @('2', 'See what to do next', 'The Now tab shows your most important next steps. The Guide tab has the rest.'),
     @('3', 'Follow a guide (optional)', 'Add a Maxroll .build file and the advice follows that guide.'))
   foreach ($p in $points) {
     $g = New-Grid '26', '*'; $g.Margin = '0,8,0,0'
@@ -1721,10 +2044,12 @@ function Show-Start($problem) {
   [void]$stack.Children.Add((New-Step $true 'Path of Building is installed' ''))
   [void]$stack.Children.Add((New-Step $login 'Logged in to pathofexile.com' 'Open PoB2, go to Import/Export Build, log in and fetch the character list once.'))
   [void]$stack.Children.Add((New-Step $false 'Pick your character' 'Fetch the characters and click the one you play.'))
-  [void]$stack.Children.Add((New-Step ([bool]@((Get-Guides).Keys).Count) 'Guide (optional)' "Download the guide's .build file from Maxroll (section ""Build File Export"", beta) and put it in Documents\My Games\Path of Exile 2\BuildPlanner, or add it under Settings with ""Add file..."". Then you get the checklist."))
+  [void]$stack.Children.Add((New-Step ([bool]@((Get-Guides).Keys).Count) 'Guide (optional)' "Click ""Get guides (Maxroll)"" and download the guide's .build file (section ""Build File Export"", beta). Exile Compass notices the file in your Downloads folder and asks if you want to add it. Then you get the checklist."))
   $row = New-Object Windows.Controls.WrapPanel; $row.Margin = '0,12,0,0'
-  foreach ($b in @(@('Open PoB2', { & $openPob }), @('Get guides (Maxroll)', { Start-Process 'https://maxroll.gg/poe2/build-guides' }), @('Check again', { Show-Start }), @('Fetch my characters', { try { Get-Chars; Show-Start } catch { Show-Start $_.Exception.GetBaseException().Message } }))) {
+  # the next step's button first and bold
+  foreach ($b in @(@('Fetch my characters', { try { Get-Chars; Show-Start } catch { Show-Start $_.Exception.GetBaseException().Message } }), @('Open PoB2', { & $openPob }), @('Get guides (Maxroll)', { Start-Process 'https://maxroll.gg/poe2/build-guides' }), @('Check again', { Show-Start }))) {
     $btn = New-Object Windows.Controls.Button -Property @{ Content = $b[0]; Margin = '0,0,8,6'; Padding = '10,4' }
+    if ($b[0] -eq 'Fetch my characters') { $btn.FontWeight = 'Bold'; $btn.Padding = '14,6' }
     $btn.Add_Click($b[1])
     [void]$row.Children.Add($btn)
   }
@@ -1762,6 +2087,46 @@ function Get-TotalDps {
   if ($takes) { $with } else { $without }
 }
 # the few most useful things to do right now, from all over the program
+function Get-ComingUp($step) {
+  $arg = [string]$script:files[$step]
+  if (-not $arg) { return }
+  $n = @($script:mins | Where-Object { $_[1] -gt $script:level } | Select-Object -First 1)
+  $soon = @((Invoke-Engine 'ComingUp' "$arg`n$(if ($n.Count) { $script:files[$n[0][0]] })`n$(if ($n.Count) { $n[0][1] })") -split "`n" | Where-Object { $_ })
+  $spirit = @($soon -match '^SPIRIT' | ForEach-Object { $f = $_ -split "`t"; "Your $($f[2]) gives $($f[1]) Spirit. The guide swaps it for another item ($($f[3])), so you lose that Spirit unless the new one has some." })
+  foreach ($line in $soon) {
+    $f = $line -split "`t"
+    if ($f[0] -eq 'STAGE') { , @('COMING UP', "At level $($f[1]) your guide moves on to $($n[0][0])", ($spirit -join ' ')) }
+    elseif ($f[0] -eq 'ASC') { , @('ASCENDANCY', "Your $(@{ '3' = 'third'; '4' = 'fourth' }[$f[1]]) ascendancy needs a Djinn Barya with area level $($f[3]) or higher", "Clear $($f[4]) floors in the Trial of the Sekhemas with it. The guide then picks $($f[2]).") }
+  }
+}
+function Add-ComingUp {
+  $rows = @(Get-ComingUp (Get-Step))
+  if (-not $rows.Count) { return }
+  $stack = New-Object Windows.Controls.StackPanel
+  [void]$stack.Children.Add((New-Head 'COMING UP' 'What your guide changes next'))
+  foreach ($r in $rows) {
+    $t = New-Text $r[1] '#ffffff' 13 -Bold; $t.Margin = '0,6,0,0'; [void]$stack.Children.Add($t)
+    if ($r[2]) { [void]$stack.Children.Add((New-Text $r[2] '#a09684' 11)) }
+  }
+  [void]$ui.Body.Children.Add((New-Box $stack))
+}
+# one next step: the title is shown, the reason opens on click
+function New-NextRow($t) {
+  $head = New-Object Windows.Controls.StackPanel
+  $head.MaxWidth = 370
+  [void]$head.Children.Add((New-Text $t[0] '#d8b26a' 10 -Bold))
+  [void]$head.Children.Add((New-Text $t[1] '#ffffff' 13 -Bold))
+  # nothing to open: no arrow, but the same indent as the others
+  if (-not $t[2]) { $head.Margin = '34,0,0,0'; return New-Object Windows.Controls.Border -Property @{ Child = $head; BorderBrush = (Get-Brush '#3a332a'); BorderThickness = '0,0,0,1'; Padding = '0,5,0,7' } }
+  $why = New-Text $t[2] '#c9c0ad' 12; $why.Margin = '34,2,0,0'
+  $row = New-Object Windows.Controls.Expander -Property @{ Header = $head; Content = $why }
+  $row.Tag = $t[1]
+  $row.IsExpanded = $script:openRows.ContainsKey($t[1])
+  $row.Add_Expanded({ $script:openRows[[string]$this.Tag] = 1 })
+  $row.Add_Collapsed({ $script:openRows.Remove([string]$this.Tag) })
+  New-Object Windows.Controls.Border -Property @{ Child = $row; BorderBrush = (Get-Brush '#3a332a'); BorderThickness = '0,0,0,1'; Padding = '0,5,0,7' }
+}
+$script:openRows = @{}
 function Update-Home($box) {
   $box.Children.Clear()
   $todo = @()
@@ -1802,12 +2167,8 @@ function Update-Home($box) {
   }
   # warnings (resistances far from the cap etc.) come before gem suggestions
   $advice = @($advice | Sort-Object @{ Expression = { if ($_[0] -ne 'warn') { 2 } elseif ($_[1] -eq 'Skills') { 1 } else { 0 } } })
-  $soon = @()
-  if ($hasGuide) {
-    $n = @($script:mins | Where-Object { $_[1] -gt $script:level } | Select-Object -First 1)
-    $soon = @((Invoke-Engine 'ComingUp' "$arg`n$(if ($n.Count) { $script:files[$n[0][0]] })`n$(if ($n.Count) { $n[0][1] })") -split "`n" | Where-Object { $_ })
-  }
-  if ($soon -match '^ASC') { $advice = @($advice | Where-Object { $_[1] -ne 'Ascendancy' }) }
+  $soon = @(Get-ComingUp $step)
+  if ($soon | Where-Object { $_[0] -eq 'ASCENDANCY' }) { $advice = @($advice | Where-Object { $_[1] -ne 'Ascendancy' }) }
   $rows = @(); $got = 0
   foreach ($f in $advice) {
     if ($got -ge 2) { break }; $got++
@@ -1818,84 +2179,35 @@ function Update-Home($box) {
   }
   # warnings first, then what is coming up, then suggestions
   foreach ($r in $rows) { if ($r[3] -eq 'warn') { $todo += , $r } }
-  $spirit = @($soon -match '^SPIRIT' | ForEach-Object { $f = $_ -split "`t"; "Your $($f[2]) gives $($f[1]) Spirit. The guide swaps it for another item ($($f[3])), so you lose that Spirit unless the new one has some." })
-  foreach ($line in $soon) {
-    $f = $line -split "`t"
-    if ($f[0] -eq 'STAGE') { $todo += , @('COMING UP', "At level $($f[1]) your guide moves on to $($n[0][0])", ($spirit -join ' ')) }
-    elseif ($f[0] -eq 'ASC') { $todo += , @('ASCENDANCY', "Your $(@{ '3' = 'third'; '4' = 'fourth' }[$f[1]]) ascendancy needs a Djinn Barya with area level $($f[3]) or higher", "Clear $($f[4]) floors in the Trial of the Sekhemas with it. The guide then picks $($f[2]).") }
-  }
+  $todo += $soon
   $names = @{ 'Weapon 1' = 'Weapon'; 'Weapon 1 Swap' = 'Weapon'; 'Helmet' = 'Helmet'; 'Body Armour' = 'Body armour'; 'Gloves' = 'Gloves'; 'Boots' = 'Boots'; 'Amulet' = 'Amulet'; 'Ring 1' = 'Ring 1'; 'Ring 2' = 'Ring 2'; 'Belt' = 'Belt' }
   $next = @(); if ($hasGuide) { $next = @((Invoke-Engine 'NextUp' (Get-EngineStep)) -split "`n" | Where-Object { $_.StartsWith('NEXT') }) }
   if ($next.Count) {
     $f = $next[0] -split "`t"; $slot = ([string]$names[$f[1]]).ToLower()
-    $why = if ($f[2] -match '^now gives (.+)$') { "Your current $slot adds only $($Matches[1]) compared with wearing nothing there. A better one helps." } elseif ($f[2] -match 'empty') { "You have nothing in this slot." } else { $f[2] }
+    $why = Get-ItemWhy $f[2]
     $todo += , @('ITEM', "Replace your $slot", $why)
   }
   foreach ($r in $rows) { if ($r[3] -ne 'warn') { $todo += , $r } }
-  $more = [Math]::Max(0, $advice.Count - $got) + [Math]::Max(0, $items.Count - 1) + [Math]::Max(0, $next.Count - 1)
   if (-not $todo.Count) { [void]$box.Children.Add((New-Text 'Nothing urgent right now.' '#7fc97f' 13)); return }
-  foreach ($t in $todo) {
-    $g = New-Grid '110', '*'; $g.Margin = '0,5,0,0'
-    $lab = New-Text $t[0] '#d8b26a' 11 -Bold; $lab.VerticalAlignment = 'Top'; $lab.Margin = '0,2,0,0'; Add-Cell $g $lab 0
-    $col = New-Object Windows.Controls.StackPanel
-    [void]$col.Children.Add((New-Text $t[1] '#ffffff' 13 -Bold))
-    if ($t[2]) { [void]$col.Children.Add((New-Text $t[2] '#a09684' 11)) }
-    Add-Cell $g $col 1
-    [void]$box.Children.Add((New-Object Windows.Controls.Border -Property @{ Child = $g; BorderBrush = (Get-Brush '#3a332a'); BorderThickness = '0,0,0,1'; Padding = '0,0,0,7' }))
-  }
-  if ($more -gt 0) {
-    $mg = New-Grid '110', '*'; $mg.Margin = '0,8,0,0'
-    $mt = New-Text "+ $more more thing$(if ($more -ne 1) { 's' }) to improve" '#f0c890' 12 -Bold; $mt.VerticalAlignment = 'Center'
-    $sp2 = New-Object Windows.Controls.StackPanel
-    [void]$sp2.Children.Add($mt); $bw = New-Object Windows.Controls.WrapPanel; $bw.Margin = '0,4,0,0'; [void]$sp2.Children.Add($bw)
-    foreach ($b in @(@('Character', { $ui.TabChar.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }), @('Gear', { $ui.TabGear.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }))) {
-      $btn = New-Object Windows.Controls.Button -Property @{ Content = "See in $($b[0])"; Margin = '0,0,8,0'; Padding = '8,2' }
-      $btn.Add_Click($b[1]); [void]$bw.Children.Add($btn)
-    }
-    Add-Cell $mg $sp2 1; [void]$box.Children.Add($mg)
+  for ($i = 0; $i -lt [Math]::Min(3, $todo.Count); $i++) { [void]$box.Children.Add((New-NextRow $todo[$i])) }
+  if ($todo.Count -gt 3) {
+    $rest = New-Object Windows.Controls.StackPanel
+    foreach ($t in $todo[3..($todo.Count - 1)]) { [void]$rest.Children.Add((New-NextRow $t)) }
+    $fold = New-Fold "$($todo.Count - 3) more" $rest; $fold.Margin = '0,8,0,0'
+    $fold.IsExpanded = $script:openRows.ContainsKey('more')
+    $fold.Add_Expanded({ $script:openRows['more'] = 1 })
+    # Collapsed bubbles up from the rows inside, so only react to the fold itself
+    $fold.Add_Collapsed({ if ($_.OriginalSource -eq $this) { $script:openRows.Remove('more') } })
+    [void]$box.Children.Add($fold)
   }
   if (-not $hasGuide) {
-    $row = New-Object Windows.Controls.WrapPanel; $row.Margin = '110,8,0,0'
+    $row = New-Object Windows.Controls.WrapPanel; $row.Margin = '0,8,0,0'
     foreach ($b in @(@('Get guides (Maxroll)', { Start-Process 'https://maxroll.gg/poe2/build-guides' }), @('Add file...', { $ui.AddGuide.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }))) {
       $btn = New-Object Windows.Controls.Button -Property @{ Content = $b[0]; Margin = '0,0,8,0'; Padding = '10,3' }
       $btn.Add_Click($b[1]); [void]$row.Children.Add($btn)
     }
     [void]$box.Children.Add($row)
   }
-}
-# every profile in one list: level, class and how its resistances looked the last time it was open
-function Add-Characters {
-  $names = @(Get-Profiles)
-  if ($names.Count -lt 2) { return }
-  $stack = New-Object Windows.Controls.StackPanel
-  [void]$stack.Children.Add((New-Head 'YOUR CHARACTERS' 'Click Switch to open one. The numbers are from the last time that character was open.'))
-  foreach ($n in $names) {
-    $dir = Join-Path $profiles $n
-    $read = { param($f) $p = Join-Path $dir $f; if (Test-Path -LiteralPath $p) { "$(Get-Content -LiteralPath $p -TotalCount 1 -Encoding UTF8)".Trim() } else { '' } }
-    $st = (& $read 'status.txt') -split '\|'
-    $class = (& $read 'klass.txt') -replace '\d$', ''
-    $guide = & $read 'guide.txt'
-    $sub = @(); if ($st.Count -ge 3) { $sub += "level $($st[0])" }; if ($class) { $sub += $class }; if ($guide) { $sub += $guide }
-    $g = New-Grid '*', 'Auto'; $g.Margin = '0,4,0,0'
-    $col = New-Object Windows.Controls.StackPanel
-    $nm = New-Text $(if ($n -eq $script:profile) { "$n  (open now)" } else { $n }) '#ffffff' 14 -Bold; [void]$col.Children.Add($nm)
-    if ($sub.Count) { [void]$col.Children.Add((New-Text ($sub -join "  $([char]0x25C6)  ") '#a09684' 11)) }
-    if ($st.Count -ge 3) {
-      $v = [int]$st[2]
-      if ($v -ge 75) { [void]$col.Children.Add((New-Text 'Resistances capped' '#7fc97f' 11)) }
-      else {
-        $tone = if ($v -lt 30) { '#f0b4ad' } elseif ($v -lt 60) { '#f0c890' } else { '#e8e0a0' }
-        [void]$col.Children.Add((New-Text "$($st[1]) resistance $v %" $tone 11 -Bold))
-      }
-    } else { [void]$col.Children.Add((New-Text 'Not opened yet' '#8a8070' 11)) }
-    Add-Cell $g $col 0
-    $btn = New-Object Windows.Controls.Button -Property @{ Content = $(if ($n -eq $script:profile) { 'Open' } else { 'Switch' }); Tag = $n; Padding = '10,3'; VerticalAlignment = 'Center'; Margin = '8,0,0,0' }
-    $btn.IsEnabled = $n -ne $script:profile
-    $btn.Add_Click({ $want = [string]$this.Tag; Open-View { Switch-Profile $want; Update-View -Force; Show-Latest } })
-    Add-Cell $g $btn 1
-    [void]$stack.Children.Add((New-Object Windows.Controls.Border -Property @{ Child = $g; BorderBrush = (Get-Brush '#3a332a'); BorderThickness = '0,0,0,1'; Padding = '0,0,0,6' }))
-  }
-  $box = New-Box $stack '#1c1a14' '#6d6455'; $box.Margin = '0,6,0,0'; [void]$ui.Body.Children.Add($box)
 }
 function Show-Home {
   Set-Tab 'item'
@@ -1906,22 +2218,16 @@ function Show-Home {
   [void]$ui.Body.Children.Add((New-TileRow @((Get-Character).res | ForEach-Object {
     $v = [int]($_[1] -split '\|')[0]
     $sub = if ($_[0] -eq 'Chaos') { ' ' } elseif ($v -lt 75) { "$(75 - $v) to go" } else { 'capped' }
-    New-Tile "$($_[0]) res" "$v%" @{ Fire = '#f09060'; Cold = '#80b8f0'; Lightning = '#f0e080'; Chaos = '#c090e8' }[$_[0]] $sub
+    New-Tile "$($_[0]) res" "$v%" @{ Fire = '#f09060'; Cold = '#80b8f0'; Lightning = '#f0e080'; Chaos = '#c090e8' }[$_[0]] $sub $(if ($_[0] -ne 'Chaos' -and $v -lt 30) { '#e8766b' } elseif ($_[0] -ne 'Chaos' -and $v -lt 60) { '#f0c890' } else { '#a09684' })
   })))
   $stack = New-Object Windows.Controls.StackPanel
-  [void]$stack.Children.Add((New-Head 'NEXT STEPS' 'The most useful things to do right now'))
+  [void]$stack.Children.Add((New-Head 'NEXT STEPS' 'Most important first. Click one to see why.'))
   $box = New-Object Windows.Controls.StackPanel
   $script:homeBox = $box
   Update-Home $box
   [void]$stack.Children.Add($box)
   [void]$ui.Body.Children.Add((New-Box $stack '#27210f' '#d8b26a'))
-  $dps = Get-TotalDps
-  if ($dps) { $row = New-TileRow @((New-Tile 'Total DPS' ('{0:N0}' -f $dps) '#ffdd92' '')); $row.Margin = '-3,6,-3,4'; [void]$ui.Body.Children.Add($row) }
-  $cmp = New-Object Windows.Controls.StackPanel
-  [void]$cmp.Children.Add((New-Text 'COMPARE AN ITEM' '#d8b26a' 12 -Bold))
-  $t1 = New-Text 'Found an item? Hover over it in the game and press Ctrl+C. This window then shows what it would change: damage, survivability, resistances.' '#e8e0d0' 13; $t1.TextWrapping = 'Wrap'; $t1.Margin = '0,4,0,0'; [void]$cmp.Children.Add($t1)
-  $cb = New-Box $cmp '#1c1a14' '#6d6455'; $cb.Margin = '0,6,0,0'; [void]$ui.Body.Children.Add($cb)
-  Add-Characters
+  $t = New-Text 'Found an item? Hover over it in the game and press Ctrl+C to compare it.' '#a09684' 12; $t.Margin = '4,10,4,0'; [void]$ui.Body.Children.Add($t)
 }
 function Show-Latest {
   if ($script:item) { $script:shownAt = Get-Date; Show-Result (Invoke-Engine 'Compare' $script:item) }
@@ -1932,6 +2238,8 @@ function Open-View($action) { try { & $action } catch { Show-Message "Something 
 $ui.TabItem.Add_Click({ Open-View { Show-Latest } })
 $ui.TabChar.Add_Click({ Open-View { Show-Character } })
 $ui.TabGear.Add_Click({ Open-View { Show-Gear } })
+$ui.TabGuide.Add_Click({ Open-View { Show-Plan } })
+$ui.Cog.Add_Click({ $ui.Settings.Visibility = $(if ($ui.Settings.Visibility -eq 'Visible') { 'Collapsed' } else { 'Visible' }) })
 Set-Tab 'item'
 $ui.Sync.Add_Click({
   $ui.Sync.IsEnabled = $false
@@ -1958,7 +2266,7 @@ Initialize-Profiles
 if ($TestItem) {
   [void](Update-Character)
   if ($Shot -and $TestItem -eq 'home') { while (Invoke-Warm) { } }
-  if ($TestItem -eq 'welcome') { $welcomeFile = Join-Path $env:TEMP 'gv-welcome-shot.txt'; Remove-Item -LiteralPath $welcomeFile -ErrorAction SilentlyContinue; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'start') { Show-Start; $text = 'ok' } elseif ($TestItem -eq 'alert') { Set-Alert 'Sync is not working, trying again in 5 minutes. The login has expired. Open PoB2 and fetch the character list once.'; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'noguide') { Import-Guide ''; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'attack') { $script:isMinion = $false; Show-Character; $text = 'ok' } elseif ($TestItem -eq 'home') { Show-Home; $text = 'ok' } elseif ($TestItem -eq 'char') { Show-Character; $text = (Invoke-Engine 'Character') } elseif ($TestItem -eq 'gear') { [void][Lua]::Call('PowerAll', '300'); Show-Gear;$text = (Invoke-Engine 'Advise' "$(Get-Step)`n1") } else {
+  if ($TestItem -eq 'welcome') { $welcomeFile = Join-Path $env:TEMP 'gv-welcome-shot.txt'; Remove-Item -LiteralPath $welcomeFile -ErrorAction SilentlyContinue; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'start') { Show-Start; $text = 'ok' } elseif ($TestItem -eq 'newguide') { Show-Home; Show-BuildOffer @(1..5 | ForEach-Object { @{ file = "Minion Army Spirit Walker $_ Late.build" } }); $text = 'ok' } elseif ($TestItem -eq 'alert') { Set-Alert 'Sync is not working, trying again in 5 minutes. The login has expired. Open PoB2 and fetch the character list once.'; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'noguide') { Import-Guide ''; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'attack') { $script:isMinion = $false; Show-Character; $text = 'ok' } elseif ($TestItem -eq 'home') { Show-Home; $text = 'ok' } elseif ($TestItem -eq 'char') { Show-Character; $text = (Invoke-Engine 'Character') } elseif ($TestItem -eq 'guide') { [void][Lua]::Call('PowerAll', '300'); Show-Plan; $text = 'ok' } elseif ($TestItem -eq 'gear') { [void][Lua]::Call('PowerAll', '300'); Show-Gear;$text = (Invoke-Engine 'Advise' "$(Get-Step)`n1") } else {
   $script:item = [IO.File]::ReadAllText($TestItem, [Text.Encoding]::UTF8)
   $text = (Invoke-Engine 'Compare' $script:item)
   Show-Result $text
@@ -1966,7 +2274,7 @@ if ($TestItem) {
   if ($Shot) {
     # test hooks for design review: GV_SHOT_HEIGHT = taller window, GV_SHOT_OPEN = open every fold
     if ($env:GV_SHOT_HEIGHT) { $win.Height = [double]$env:GV_SHOT_HEIGHT }
-    if ($env:GV_LIVE) { $script:playing = $true; $script:lastSync = (Get-Date).AddSeconds(-19); $script:liveWhy = 'area change'; $script:liveWhat = 'DPS 12 451 to 12 903'; Update-Live }
+    if ($env:GV_LIVE) { $script:playing = $true; $script:lastSync = (Get-Date).AddSeconds(-19); $script:liveWhy = 'area change'; $script:liveAt = (Get-Date).AddMinutes(-2); $script:liveWhat = @((Format-Change 'DPS' 100 108), (Format-Change 'Def' 100 97)); Update-Live }
     if ($env:GV_SHOT_OPEN) { function Open-All($o) { foreach ($c in [Windows.LogicalTreeHelper]::GetChildren($o)) { if ($c -is [Windows.Controls.Expander]) { $c.IsExpanded = $true }; if ($c -is [Windows.DependencyObject]) { Open-All $c } } }; Open-All $win }
     $win.Topmost = $false; $win.ShowActivated = $false; $win.Left = -3000; $win.Show(); $win.UpdateLayout()
     $root = $win.Content
@@ -2067,9 +2375,35 @@ $timer.Add_Tick({
   Invoke-AutoSync
   try { Update-Jobs } catch {}
   try { Update-Live } catch {}
+  try { Update-Downloads } catch { Write-Log "downloads: $($_.Exception.Message)" }
   Update-View
-  if ($new) { try { $answer = (Invoke-Engine 'Compare' $script:item); Show-Result $answer; if ($ui.Toast.IsChecked) { Show-Toast $answer }; if ($ui.SoundOn.IsChecked -and (Get-Quick $answer).loud) { [System.Media.SystemSounds]::Exclamation.Play() }; Write-Log "showing item: $(($script:item -split "`n")[2].Trim())" } catch { Write-Log "error: $($_.Exception.Message)"; Show-Message "Something went wrong:`n$($_.Exception.Message)" } }
+  # a copied item is worked out on the engine's thread (Compare, then the price search), so the window keeps answering
+  if ($new) { $script:cmpJob = [Lua]::Begin('Compare', $script:item, $script:gen) }
+  $j = $script:cmpJob
+  if ($j -and $j.Done) {
+    $script:cmpJob = $null
+    if ($j.Arg -eq $script:item) {
+      # an answer for an older character is not kept; then Show-Result works it out again
+      if (-not $j.Error -and $j.Gen -eq $script:gen) { $script:cache["$($j.Fn)`n$($j.Arg)"] = $j.Result }
+      if ($j.Fn -eq 'Compare' -and -not $j.Error) { $script:cmpJob = [Lua]::Begin('PriceQuery', $j.Arg, $script:gen) }
+      else {
+        try { if ($j.Error -and $j.Fn -eq 'Compare') { throw $j.Error }; $answer = (Invoke-Engine 'Compare' $script:item); Show-Result $answer; if ($ui.Toast.IsChecked) { Show-Toast $answer }; if ($ui.SoundOn.IsChecked -and (Get-Quick $answer).loud) { [System.Media.SystemSounds]::Exclamation.Play() }; Write-Log "showing item: $(($script:item -split "`n")[2].Trim())" } catch { Write-Log "error: $($_.Exception.Message)"; Show-Message "Something went wrong:`n$($_.Exception.Message)" }
+      }
+    }
+  }
 })
 $win.Add_Loaded({ $timer.Start() })
+# GV_PERF=1: writes slow engine calls and every time the window stopped answering to gearvag.log
+if ($env:GV_PERF) {
+  $script:beat = [Diagnostics.Stopwatch]::StartNew()
+  $perf = New-Object Windows.Threading.DispatcherTimer
+  $perf.Interval = [TimeSpan]::FromMilliseconds(100)
+  $perf.Add_Tick({
+    $gap = $script:beat.ElapsedMilliseconds; $script:beat.Restart()
+    if ($gap -ge 400) { Write-Log "perf: window did not answer for $gap ms" }
+    $m = $null; while ([Lua]::Slow.TryDequeue([ref]$m)) { Write-Log "perf: $m" }
+  })
+  $perf.Start()
+}
 [void]$win.ShowDialog()
 $timer.Stop()

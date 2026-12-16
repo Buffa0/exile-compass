@@ -109,6 +109,32 @@ local function minionLevels(it)
   return n
 end
 
+-- the quest rewards the config knows about; the account API does not send them, so the player ticks them
+function Quests()
+  local out = {}
+  local function flat(t) return (t:gsub("[\r\n\t]+", ", ")) end
+  for _, q in ipairs(data.questRewards) do
+    if q.useConfig then
+      local f = { "QUEST", q.Info, q.Description, q.Area, q.Stat and flat(q.Stat) or "" }
+      for _, o in ipairs(q.Options or {}) do f[#f + 1] = flat(o) end
+      out[#out + 1] = table.concat(f, "\t")
+    end
+  end
+  return table.concat(out, "\n")
+end
+
+-- "Beira=1;Tasalio's Test=2": 1 is taken, or the number of the chosen option
+local function applyQuests(input, quests)
+  local taken = {}
+  for info, n in quests:gmatch("([^;=]+)=(%d+)") do taken[info] = tonumber(n) end
+  for _, q in ipairs(data.questRewards) do
+    if q.useConfig then
+      local key, n = "quest" .. q.Description .. q.Area .. q.Info, taken[q.Info]
+      if q.Stat then input[key] = n ~= nil else input[key] = n and q.Options[n] or "None" end
+    end
+  end
+end
+
 function Load(args)
   local file, penalty, quests, logLevel = args:match("([^\n]*)\n([^\n]*)\n([^\n]*)\n?([^\n]*)")
   local f = assert(io.open(file, "r"), "Cannot open " .. file)
@@ -119,7 +145,12 @@ function Load(args)
   local input = build.configTab.input
   input.resistancePenalty = tonumber(penalty)
   local keys = { "questAct 1FreythornKing In The Mists", "questAct 3Azak BogIgnagduk", "questInterlude 3Kriar VillageLythara" }
-  for i, k in ipairs(keys) do input[k] = quests:sub(i, i) == "1" end
+  -- "100" is the old form with only the three Spirit bosses
+  if quests:match("^[01]+$") then
+    for i, k in ipairs(keys) do input[k] = quests:sub(i, i) == "1" end
+  else
+    applyQuests(input, quests)
+  end
   -- like the game's own numbers: no made-up enemy (PoB otherwise guesses level 82 with armour and res)
   for _, k in ipairs({ "enemyArmour", "enemyEvasion", "enemyFireResist", "enemyColdResist", "enemyLightningResist", "enemyChaosResist" }) do input[k] = 0 end
   build.configTab:BuildModList()
@@ -329,12 +360,16 @@ function Sync(args)
   mainObject.main:SetMode("BUILD", false, "Gearvag", old)
   runCallback("OnFrame"); runCallback("OnFrame")
   build = mainObject.main.modes["BUILD"]
+  local okBefore, before = pcall(Snapshot, build)
   build.importTab:ImportPassiveTreeAndJewels(char)
   build.importTab:ImportItemsAndSkills(char)
   -- PoB's import guesses the act wrong here, so the chosen act applies
   build.configTab.input.resistancePenalty = tonumber(penalty)
   build.configTab:BuildModList()
   recalc(); recalc()
+  -- a change list that cannot be made must not stop the sync
+  local ok, changes = pcall(function() return Changes(before, Snapshot(build)) end)
+  lastChanges = okBefore and ok and changes or ""
   local xml = assert(build:SaveDB(file), "PoB could not create the build file.")
 
   if old then local bak = assert(io.open(file .. ".bak", "w")); bak:write(old); bak:close() end
@@ -620,6 +655,14 @@ local function compareSlot(item, slot)
       if need > have then out[#out + 1] = row("WARN", "Cannot equip it: requires " .. need .. " " .. a[3] .. ", you have " .. have .. ".") end
     end
   end
+  -- a resistance that falls far below the cap is a real cost, even when survivability barely moves
+  for _, k in ipairs({ { "FireResist", "Fire" }, { "ColdResist", "Cold" }, { "LightningResist", "Lightning" } }) do
+    local had, has = math.floor((base[k[1]] or 0) + 0.5), math.floor((with[k[1]] or 0) + 0.5)
+    if has <= had - 10 and has < 75 then
+      if verdict == "take" or verdict == "same" then verdict = "mixed" end
+      out[#out + 1] = row("WARN", k[2] .. " resistance falls from " .. had .. " % to " .. has .. " %.")
+    end
+  end
   out[#out + 1] = row("VERDICT", verdict, round(dmg), round(ehp), round(move))
   local newMin, oldMin = minionLevels(item), minionLevels(worn)
   if newMin > oldMin then out[#out + 1] = row("TAG", "good", "+" .. newMin .. " minion skills." .. (mn >= 2 and "" or " Keep it for the switch to minions, even if it does not help now."))
@@ -830,7 +873,12 @@ function Advise(args)
           local tier = supportTier(sup)
           parts[#parts + 1] = sup .. (tier ~= "" and " (level " .. tier .. ")" or "")
         end
-        add("todo", "Skills", label .. ": add " .. table.concat(parts, ", ") .. " (the guide has " .. #support .. " supports, you have " .. (#g.names - 1) .. ")")
+        local extra, listed = {}, {}
+        for _, sup in ipairs(support) do listed[supportBase(sup)] = true end
+        for i = 2, #g.names do if not listed[supportBase(g.names[i])] then extra[#extra + 1] = g.names[i] end end
+        add("todo", "Skills", label .. ": add " .. table.concat(parts, ", ") .. (#extra > 0 and (#g.names - 1 + #missing > #support)
+          and (" in place of " .. table.concat(extra, ", ") .. ", which the guide does not use")
+          or (" (the guide has " .. #support .. " supports, you have " .. (#g.names - 1) .. ")")))
       else add("ok", "Skills", label) end
     else
     if not g then
@@ -895,6 +943,9 @@ end
 
 -- Answer "YES" if the character has any active skill that gives minions (companion, skeletons, wolves...), otherwise "NO".
 -- Only reads the gems' data, so no recalculation is needed.
+-- effective hit pool: how much damage the character can take in all
+function Ehp() return round(build.calcsTab.mainOutput.TotalEHP or 0) end
+
 function IsMinionBuild()
   for _, group in ipairs(build.skillsTab.socketGroupList) do
     if group.enabled then
@@ -1324,7 +1375,7 @@ function NextUp(step)
       if ehp >= 1 then gives[#gives + 1] = math.floor(ehp + 0.5) .. " % survivability" end
       if dmg >= 1 then gives[#gives + 1] = math.floor(dmg + 0.5) .. " % damage" end
       if move >= 1 then gives[#gives + 1] = math.floor(move + 0.5) .. " % movement speed" end
-      why[1] = #gives > 0 and ("now gives " .. table.concat(gives, ", ")) or "gives almost nothing"
+      why[1] = #gives > 0 and ("gives only " .. table.concat(gives, ", ") .. " compared with an empty slot") or "gives almost nothing compared with an empty slot"
       score = math.max(0, 5 - value)
       local need = it.requirements and it.requirements.level or 0
       local data1 = it.weaponData and it.weaponData[1]
@@ -1521,4 +1572,39 @@ function Compare(text)
   end
   return table.concat(out, "\n")
 end
+-- what a character has, to tell what a sync changed
+function Snapshot(b)
+  local s = { level = b.characterLevel, items = {}, nodes = {}, gems = {} }
+  local tab = b.itemsTab
+  for _, slot in ipairs(SLOTS) do
+    local it = tab.slots[slot] and tab.items[tab.slots[slot].selItemId]
+    s.items[slot] = it and (it.title or it.name) or nil
+  end
+  for _, node in pairs(b.spec.allocNodes) do if node.dn then s.nodes[node.dn] = (s.nodes[node.dn] or 0) + 1 end end
+  for _, group in ipairs(b.skillsTab.socketGroupList) do
+    for _, gem in ipairs(group.gemList) do local n = gemName(gem); if n then s.gems[n] = (s.gems[n] or 0) + 1 end end
+  end
+  return s
+end
+-- "Gloves: Torment Hold; Passives: +Bond of the Viper; Gems: +Rage III", sorted so the same change reads the same
+function Changes(a, b)
+  local out = {}
+  if b.level ~= a.level then out[#out + 1] = "Level " .. b.level end
+  for _, slot in ipairs(SLOTS) do
+    if b.items[slot] ~= a.items[slot] then out[#out + 1] = slot .. ": " .. (b.items[slot] or "removed") end
+  end
+  local function diff(label, x, y)
+    local list = {}
+    -- counted, since small passives share a name (Attribute)
+    for k, n in pairs(y) do if n > (x[k] or 0) then list[#list + 1] = "+" .. k end end
+    for k, n in pairs(x) do if n > (y[k] or 0) then list[#list + 1] = "-" .. k end end
+    table.sort(list)
+    if #list > 0 then out[#out + 1] = label .. ": " .. table.concat(list, ", ") end
+  end
+  diff("Passives", a.nodes, b.nodes)
+  diff("Gems", a.gems, b.gems)
+  return table.concat(out, "; ")
+end
+-- what the last sync changed
+function LastChanges() return lastChanges or "" end
 return "ok"

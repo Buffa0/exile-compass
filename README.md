@@ -12,9 +12,9 @@ Created by [**Buffa0**](https://github.com/Buffa0)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1-5391fe?logo=powershell&logoColor=white)
 ![Powered by](https://img.shields.io/badge/numbers%20by-Path%20of%20Building-c8a24a)
 
-<img src="docs/screenshots/compare.png" alt="Comparing two items: Torment Hold gloves against the worn Snakebite gloves" width="320">
+<img src="docs/screenshots/compare.png" alt="Comparing two items: Torment Hold gloves against the worn Cataclysm Touch gloves" width="320">
 
-<sub>**Comparing two items:** the Torment Hold gloves against the Snakebite gloves you wear. Exile Compass shows which is better and what changes.</sub>
+<sub>**Comparing two items:** the Torment Hold gloves against the Cataclysm Touch gloves you wear. Exile Compass shows which is better and what changes.</sub>
 
 </div>
 
@@ -31,7 +31,8 @@ Created by [**Buffa0**](https://github.com/Buffa0)
 - **A verdict:** *Take the new one*, *Keep the old one*, *Almost equal* or *Mixed, you choose*.
 - **A quick pop-up** with a one-word verdict, so you can decide without leaving the game.
 - **Three numbers:** how much the item changes your **damage**, your **survivability** and your **movement speed**.
-- **A short reason** in plain words, for example *Raises your weakest resistance: Cold -18 % to 13 %*.
+- **A short reason** in plain words, for example *Raises your weakest resistance: Cold -30 % to -2 %*.
+- **A warning** when the item would drop a resistance far below the cap.
 - **What changes:** a table with life, energy shield, resistances, attributes, Spirit and more, before and after.
 - **A trade button** that opens a price check for the item.
 
@@ -40,7 +41,7 @@ It compares against the item you wear in the same slot. Nothing is changed in th
 
 | | |
 | --- | --- |
-| 🎯 **Next steps** | One short list, each line explained: the next passive, the item worth swapping first, and what your guide says is missing. Resistances above it, total DPS below it. |
+| 🎯 **Next steps** | The **Now** tab shows your three most important steps, warnings first. Click one to see why; the rest are folded away. Resistances sit above. |
 | 🧭 **Guide steps you skipped** | Shows the whole group, with your total DPS from and to if you take them. |
 | ⏳ **What is coming up** | Six levels ahead: the next part of your guide, Spirit you would lose in the swap, and what your third and fourth ascendancy need. |
 | ✋ **Gems that can wait** | A warning when a support from the guide would lower your total DPS right now. |
@@ -48,20 +49,29 @@ It compares against the item you wear in the same slot. Nothing is changed in th
 | 📖 **Follows your guide** | Reads Maxroll `.build` files, so the checklist matches the guide you are playing. |
 | 🧙 **Minion and attack builds** | Minion builds are measured on the minions you have. For other builds, tick the skills you use together under *Choose skills for Full DPS* on the Character tab. Nothing is changed in Path of Building. |
 | 🔄 **No need to open PoB** | Exile Compass fetches your character itself and renews the saved login when it expires (see Privacy). An *Open PoB2* button is there when you do want PoB. |
-| 🛡️ **Character** | Resistances with a clear red warning when one is low, plus trade-site buttons (ring, belt, boots, gloves, helmet) to find the missing resistance. Stats, DPS per minion or skill, Spirit overview with skeleton suggestions. |
-| 👥 **All your characters** | With more than one profile, the Now tab lists them all: level, class, guide and how their resistances looked last time. One click switches. |
+| 🛡️ **Character** | Resistances with a clear red warning when one is low, plus trade-site buttons (ring, belt, boots, gloves, helmet) to find the missing resistance. Stats, DPS per minion or skill, Spirit overview with skeleton suggestions, and a history of what each sync changed. |
+| 👥 **Several characters** | One profile per character. Switch in the list at the top, or let it follow the character you play. |
 | 🔔 **Sound** | A short sound when a copied item is worth a look, so you do not have to watch the window. Can be turned off. |
 | 🔄 **Updates** | Checks once a day if a new version exists and shows a bar with *Update now*. Nothing is installed until you click it, the old files are kept in update-backup. Can be turned off. |
-| 🧰 **Gear** | To-do list, slots to upgrade next with a Trade button, next passives (guide order next to PoB's own calculation), what to look for on each slot. |
+| 🧰 **Gear** | Slots to upgrade next with a Trade button, and what to look for on each slot. |
+| 🗺️ **Guide** | Next passives (guide order next to PoB's own calculation), a to-do list, what your guide changes next and pictures. |
 
 <table>
   <tr>
+    <td align="center"><b>Now</b></td>
     <td align="center"><b>Character</b></td>
-    <td align="center"><b>Gear</b></td>
   </tr>
   <tr>
+    <td><img src="docs/screenshots/now.png" alt="Now tab" width="320"></td>
     <td><img src="docs/screenshots/character.png" alt="Character tab" width="320"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Gear</b></td>
+    <td align="center"><b>Guide</b></td>
+  </tr>
+  <tr>
     <td><img src="docs/screenshots/gear.png" alt="Gear tab" width="320"></td>
+    <td><img src="docs/screenshots/guide.png" alt="Guide tab" width="320"></td>
   </tr>
 </table>
 
@@ -96,16 +106,20 @@ If Windows warns about a file, only continue if you got it from a source you tru
 Exile Compass reads `.build` files from `Documents\My Games\Path of Exile 2\BuildPlanner`.
 
 1. Open a build guide on [Maxroll](https://maxroll.gg/poe2/build-guides) and download the `.build` file from its **Build File Export** section (beta).
-2. In Exile Compass open **Settings → Add file...** (or copy the file into the folder yourself).
-3. Pick it under **Settings → Guide for this profile**.
+2. In Exile Compass open **the gear button → Add file...** (or copy the file into the folder yourself).
+3. Pick it under **the gear button → Guide for this profile**.
 
 No guide? You still get resistance advice, item comparison, DPS and PoB's passive calculation.
+
+## 🏆 Quest rewards
+
+The game does not tell tools which quest rewards you have taken. Open **the gear button → Quest rewards** and tick them once for each character, or your resistances, Spirit and more will be shown too low.
 
 ## 🔒 Privacy
 
 Exile Compass talks to pathofexile.com only through the login Path of Building already saved, to fetch your character. Settings and a log stay in its own folder. Nothing is sent anywhere else.
 
-**Update check:** once a day Exile Compass reads one small file (`version.txt`) from this GitHub repository. It sends nothing about you or your character. *Update now* downloads the program files over https, checks that they are valid, keeps a copy of the old ones in `update-backup` and only then replaces them. Your profiles and settings are never touched. Turn the check off under Settings.
+**Update check:** once a day Exile Compass reads one small file (`version.txt`) from this GitHub repository. It sends nothing about you or your character. *Update now* downloads the program files over https, checks that they are valid, keeps a copy of the old ones in `update-backup` and only then replaces them. Your profiles and settings are never touched. Turn the check off under the gear button.
 
 **Login renewal:** the saved login expires after some hours. When that happens, and Path of Building is closed, Exile Compass renews it the same way PoB does and writes the new values into PoB's `Settings.xml`. A copy of the previous file is kept as `Settings.xml.exile-compass.bak`. If renewing does not work, you are asked to log in again in PoB.
 
