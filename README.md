@@ -40,7 +40,10 @@ It compares against the item you wear in the same slot. Nothing is changed in th
 
 | | |
 | --- | --- |
-| 🎯 **Next steps** | One short list, each line explained: the next passive, the item worth swapping first, and what your guide says is missing. Total DPS below it. |
+| 🎯 **Next steps** | One short list, each line explained: the next passive, the item worth swapping first, and what your guide says is missing. Resistances above it, total DPS below it. |
+| 🧭 **Guide steps you skipped** | Shows the whole group, with your total DPS from and to if you take them. |
+| ⏳ **What is coming up** | Six levels ahead: the next part of your guide, Spirit you would lose in the swap, and what your third and fourth ascendancy need. |
+| ✋ **Gems that can wait** | A warning when a support from the guide would lower your total DPS right now. |
 | ⚖️ **Compare items** | The main feature, see above. |
 | 📖 **Follows your guide** | Reads Maxroll `.build` files, so the checklist matches the guide you are playing. |
 | 🧙 **Minion and attack builds** | Minion builds are measured on the minions you have. For other builds, tick the skills you use together under *Choose skills for Full DPS* on the Character tab. Nothing is changed in Path of Building. |

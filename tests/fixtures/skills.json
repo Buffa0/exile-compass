@@ -1,0 +1,8 @@
+[
+  { "typeLine": "Ravenous Swarm", "baseType": "Ravenous Swarm",
+    "gemTabs": [ { "pages": [ { "stats": [ "Summons 4 Ravenous Swarms" ] } ] } ],
+    "socketedItems": [ { "support": true, "typeLine": "Feeding Frenzy I", "baseType": "Feeding Frenzy I" }, { "support": true, "typeLine": "Overabundance I", "baseType": "Overabundance I" } ] },
+  { "typeLine": "Wolf Pack", "baseType": "Wolf Pack",
+    "gemTabs": [ { "pages": [ { "stats": [ "Summons 4 Wolves" ] } ] } ],
+    "socketedItems": [ { "support": true, "typeLine": "Feeding Frenzy I", "baseType": "Feeding Frenzy I" } ] }
+]

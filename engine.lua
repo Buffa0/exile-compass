@@ -236,6 +236,65 @@ local function stable(v)
 end
 local lastSig
 
+-- The gem in PoB's data that a skill or support from the account stands for.
+local function accountGem(item)
+  local name = tostring(item.typeLine or "") .. (item.support and " Support" or "")
+  return data.gems[data.gemForBaseName[name:lower()] or ""]
+end
+-- How much the supports raise the skill's limit, from PoB's gem data (Overabundance: "base_limit_+").
+-- The number on the gem itself does not include this. Only skills that have a limit are affected.
+local function effectLimit(main, supports)
+  if not (main and main.skillTypes[SkillType.Limit]) then return 0 end
+  local bonus = 0
+  for _, effect in ipairs(supports) do
+    for _, set in ipairs(effect.statSets or {}) do
+      for _, stat in ipairs(set.constantStats or {}) do
+        if stat[1] == "base_limit_+" then bonus = bonus + stat[2] end
+      end
+    end
+  end
+  return bonus
+end
+local function limitBonus(skill)
+  local gem, supports = accountGem(skill), {}
+  for _, item in ipairs(skill.socketedItems or {}) do
+    local support = accountGem(item)
+    if support then supports[#supports + 1] = support.grantedEffect end
+  end
+  return effectLimit(gem and gem.grantedEffect, supports)
+end
+-- the same for a group of gems in PoB (the first is the skill)
+local function gemLimit(gems)
+  local effects = {}
+  for i, gem in ipairs(gems) do
+    local d = gem.gemData or build.data.gems[gem.gemId or ""]
+    local effect = d and d.grantedEffect
+    if i == 1 then effects.main = effect elseif effect then effects[#effects + 1] = effect end
+  end
+  return effectLimit(effects.main, effects)
+end
+-- How many minions each skill summons: "name=count;name=count"
+local function summonsOf(skills)
+  local out = {}
+  for _, s in ipairs(skills or {}) do
+    for _, tab in ipairs(s.gemTabs or {}) do
+      for _, page in ipairs(tab.pages or {}) do
+        for _, line in ipairs(page.stats or {}) do
+          local n = tostring(line):match("^Summons (%d+) ")
+          if n then out[#out + 1] = tostring(s.typeLine) .. "=" .. (tonumber(n) + limitBonus(s)) end
+        end
+      end
+    end
+  end
+  return table.concat(out, ";")
+end
+-- for the tests: the same count from a file with the account's skills
+function Summons(path)
+  local f = assert(io.open(path, "r"), "Cannot open " .. path)
+  local text = f:read("*a"); f:close()
+  return summonsOf(require("dkjson").decode(text))
+end
+
 -- line 4 = the character's name if already known (saves a request to the list)
 -- arg: line 1 = PoB's Settings.xml, line 2 = build file, line 3 = resistance penalty for your act
 function Sync(args)
@@ -260,18 +319,7 @@ function Sync(args)
   if not name then error("Cannot find a character whose name is in the build file's name.", 0) end
   local char = apiGet(token, "/character/poe2/" .. name:gsub("[^%w_%-]", function(ch) return string.format("%%%02X", ch:byte()) end)).character
   assert(char, "Got no character data.")
-  local summons = {}
-  for _, s in ipairs(char.skills or {}) do
-    for _, tab in ipairs(s.gemTabs or {}) do
-      for _, page in ipairs(tab.pages or {}) do
-        for _, line in ipairs(page.stats or {}) do
-          local n = tostring(line):match("^Summons (%d+) ")
-          if n then summons[#summons + 1] = tostring(s.typeLine) .. "=" .. n end
-        end
-      end
-    end
-  end
-  summons = table.concat(summons, ";")
+  local summons = summonsOf(char.skills)
   local sig = file .. penalty .. stable({ char.level, char.equipment, char.skills, char.passives, char.jewels, char.quest_stats })
   if sig == lastSig then return row("SYNC", name, char.level, 0, char.league or "", char.class or "", summons) end
 
@@ -726,6 +774,19 @@ local function supportTier(name)
 end
 function SupportTier(name) return supportTier(name) end
 
+-- the number without its level: "Feeding Frenzy II" and "Feeding Frenzy I" are the same support
+local function supportBase(n) return (tostring(n):gsub(" I+V?$", "")) end
+-- the guide's supports that a group lacks. names = the group's gems
+local function missingSupports(names, support)
+  local have, missing = {}, {}
+  for _, n in ipairs(names) do have[supportBase(n)] = true end
+  for _, sup in ipairs(support) do if not have[supportBase(sup)] then missing[#missing + 1] = sup end end
+  return missing
+end
+-- the area level the Djinn Barya needs for your third and fourth ascendancy (poe2wiki, Ascension trials). It is the key's level, not yours.
+local ascensionLevel = { [3] = 60, [4] = 75 }
+local function gemName(gem) return (gem.grantedEffect and gem.grantedEffect.name) or (gem.gemData and gem.gemData.name) or gem.nameSpec end
+
 -- arg: line 1 = step, line 2 = 1 if King in the Mists is defeated, line 3 = the guide's build file, line 4 = level (otherwise the character's)
 function Advise(args)
   local step, king, path, lvl = args:match("([^\n]*)\n([^\n]*)\n?([^\n]*)\n?([^\n]*)")
@@ -740,7 +801,7 @@ function Advise(args)
   for _, g in ipairs(build.skillsTab.socketGroupList) do
     local names = {}
     for _, gem in ipairs(g.gemList or {}) do
-      names[#names + 1] = (gem.grantedEffect and gem.grantedEffect.name) or (gem.gemData and gem.gemData.name) or gem.nameSpec
+      names[#names + 1] = gemName(gem)
     end
     if #names > 0 and g.enabled then groups[#groups + 1] = { names = names, source = tostring(g.source) } end
   end
@@ -761,10 +822,7 @@ function Advise(args)
     local g = find(name)
     local label = name == "Companion" and "Companion" or name
     if type(support) == "table" then
-      local function base(n) return (tostring(n):gsub(" I+V?$", "")) end
-      local have, missing = {}, {}
-      for _, n in ipairs(g and g.names or {}) do have[base(n)] = true end
-      for _, sup in ipairs(support) do if not have[base(sup)] then missing[#missing + 1] = sup end end
+      local missing = missingSupports(g and g.names or {}, support)
       if not g then add("todo", "Skills", "Missing " .. label .. (#support > 0 and " (supports: " .. table.concat(support, ", ") .. ")" or ""))
       elseif #missing > 0 then
         local parts = {}
@@ -792,7 +850,7 @@ function Advise(args)
 
   for i, a in ipairs(plan.asc) do
     if nodes[a.name] then add("ok", "Ascendancy", a.name)
-    else add("todo", "Ascendancy", "Ascendancy " .. i .. ": " .. a.name); break end
+    else add("todo", "Ascendancy", "Ascendancy " .. i .. ": " .. a.name .. (ascensionLevel[i] and (". Needs a Djinn Barya with area level " .. ascensionLevel[i] .. " or higher.") or "")); break end
   end
 
   local tab = build.itemsTab
@@ -847,6 +905,179 @@ function IsMinionBuild()
     end
   end
   return "NO"
+end
+
+-- ---------------- what to know before you act ----------------
+-- Your total DPS, the same number as "Total DPS" in the window: every minion times how many you have,
+-- minus the skeletons Pain Offering takes. Without minions: the same number as the attack view.
+local function teamTotal(extra)
+  if IsMinionBuild() ~= "YES" then return tonumber(Attack():match("^ATTACK\t[^\t]*\t(%d+)")) or 0 end
+  local original, list = build.mainSocketGroup, build.skillsTab.socketGroupList
+  local function label(group) return StripEscapes(tostring(group.displayLabel)) end
+  local function measure()
+    local sum, bones, n = 0, 0, 0
+    for i, group in ipairs(list) do
+      if group.enabled then
+        build.mainSocketGroup = i; recalc()
+        local m = build.calcsTab.mainOutput.Minion
+        if m then
+          local count = math.max(0, (counts[label(group)] or 1) + (extra and extra[group] or 0))
+          local dps = math.floor((m.CombinedDPS or 0) + 0.001) * count
+          sum = sum + dps
+          if label(group) == "Skeletal Sniper" or label(group) == "Skeletal Warrior" then bones = bones + dps; n = n + count end
+        end
+      end
+    end
+    return sum, bones, n
+  end
+  local offering, takes = nil, 0
+  for _, group in ipairs(list) do
+    if group.enabled and label(group) == "Pain Offering" then
+      offering, takes = group, 1
+      for _, gem in ipairs(group.gemList) do if gem.enabled and tostring(gem.nameSpec):match("Danse Macabre") then takes = 2 end end
+    end
+  end
+  local sum, bones, n = measure()
+  if offering and n >= takes then sum = sum - takes * bones / n
+  elseif offering then offering.enabled = false; sum = measure(); offering.enabled = true end
+  build.mainSocketGroup = original; recalc()
+  return math.floor(sum + 0.5)
+end
+
+-- Steps in the guide you have jumped over: the first gap that has a taken step after it.
+-- arg: line 1 = the guide's file, line 2 = "quick" to skip the DPS
+-- Answer: MISSED, first step, last step, how many, total DPS now, total DPS with them. Empty if there is no gap.
+function MissedSteps(args)
+  local path, quick = args:match("([^\n]*)\n?([^\n]*)")
+  local data_ = readGuide(path)
+  if not data_ then return "" end
+  local byId = {}
+  for _, node in pairs(build.spec.nodes) do if node.iname then byId[node.iname] = node end end
+  local gap, found = {}, nil
+  for _, s in ipairs(guideSteps(data_)) do
+    local node = byId[s.id]
+    if node and not node.ascendancyName then
+      if not node.alloc then gap[#gap + 1] = { node = node, step = s.step }
+      elseif #gap > 0 then found = gap; break end
+    end
+  end
+  if not found then return "" end
+  if quick == "quick" then return row("MISSED", found[1].step, found[#found].step, #found) end
+  local from = teamTotal()
+  local spec = build.spec
+  local state = spec:CreateUndoState()
+  local ok, to = pcall(function()
+    for _, g in ipairs(found) do if not g.node.alloc then spec:AllocNode(g.node) end end
+    return teamTotal()
+  end)
+  spec:RestoreUndoState(state); recalc()
+  if not ok then error(to, 0) end
+  return row("MISSED", found[1].step, found[#found].step, #found, from, to)
+end
+
+-- What the guide's missing supports would do to your total DPS if you put them in now.
+-- With no free socket, the supports the guide does not use go out. arg: line 1 = the guide's file, line 2 = level,
+-- line 3 = only the guide's skill number N (it takes a second each), "END" when there are no more
+-- Lines: CHECK, skill, in, out, total DPS now, total DPS after
+function AdviceCheck(args)
+  local path, lvl, only = args:match("([^\n]*)\n?([^\n]*)\n?([^\n]*)")
+  only = tonumber(only)
+  local data_ = readGuide(path)
+  if not data_ then return only and "END" or "" end
+  local out, from = {}, nil
+  local input = build.configTab.input
+  local skills = guideSkills(data_, tonumber(lvl) or build.characterLevel)
+  if only then
+    if not skills[only] then return "END" end
+    skills = { skills[only] }
+  end
+  for _, s in ipairs(skills) do
+    local name, support = s[1], s[2]
+    local group
+    for _, g in ipairs(build.skillsTab.socketGroupList) do
+      local first = g.enabled and g.gemList[1] and tostring(gemName(g.gemList[1])) or ""
+      if first == name or (name == "Companion" and first:find("^Companion")) then group = g; break end
+    end
+    if group then
+      local old, names = group.gemList, {}
+      for i = 2, #old do names[#names + 1] = gemName(old[i]) end
+      local missing = missingSupports(names, support)
+      if #missing > 0 then
+        local inGuide = {}
+        for _, sup in ipairs(support) do inGuide[supportBase(sup)] = true end
+        local room = math.max(#support, #old - 1) - #missing
+        local new, removed, known = { old[1] }, {}, true
+        for i = 2, #old do if inGuide[supportBase(gemName(old[i]))] then new[#new + 1] = old[i]; room = room - 1 end end
+        for i = 2, #old do
+          if not inGuide[supportBase(gemName(old[i]))] then
+            if room > 0 then new[#new + 1] = old[i]; room = room - 1 else removed[#removed + 1] = gemName(old[i]) end
+          end
+        end
+        local rage = false
+        for _, sup in ipairs(missing) do
+          local id, gem
+          for key, d in pairs(build.data.gems) do if d.name == sup then id, gem = key, d; break end end
+          if not id then known = false; break end
+          if sup:find("^Rage") then rage = true end
+          new[#new + 1] = { nameSpec = sup, gemId = id, skillId = gem.grantedEffectId, level = 1, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+        end
+        if known then
+          from = from or teamTotal()
+          -- PoB only counts the damage from Rage if it is told how much the minions have: assume full, so the advice is not judged too hard
+          local oldRage = input.multiplierMinionRage
+          local ok, to = pcall(function()
+            if rage then input.multiplierMinionRage = 100; build.configTab:BuildModList() end
+            group.gemList = new; build.skillsTab:ProcessSocketGroup(group)
+            return teamTotal({ [group] = gemLimit(new) - gemLimit(old) })
+          end)
+          group.gemList = old; build.skillsTab:ProcessSocketGroup(group)
+          if rage then input.multiplierMinionRage = oldRage; build.configTab:BuildModList() end
+          recalc()
+          if not ok then error(to, 0) end
+          out[#out + 1] = row("CHECK", name, table.concat(missing, ", "), table.concat(removed, ", "), from, to)
+        end
+      end
+    end
+  end
+  return table.concat(out, "\n")
+end
+
+-- What changes soon, told six levels ahead.
+-- arg: line 1 = the guide's file now, line 2 = the guide's next file, line 3 = the level it starts at, line 4 = your level
+-- Lines: STAGE, level / SPIRIT, how much you lose, your item, the guide's next item / ASC, number, name, area level, floors
+function ComingUp(args)
+  local path, nextPath, start, lvl = args:match("([^\n]*)\n([^\n]*)\n([^\n]*)\n?([^\n]*)")
+  local level, start = tonumber(lvl) or build.characterLevel, tonumber(start)
+  local out = {}
+  local now, after = readGuide(path), readGuide(nextPath)
+  if now and after and start and level < start and start - level <= 6 then
+    out[#out + 1] = row("STAGE", start)
+    local tab = build.itemsTab
+    for id, slot in pairs({ BodyArmour1 = "Body Armour", Helm1 = "Helmet", Amulet1 = "Amulet" }) do
+      local it = tab.items[tab.slots[slot].selItemId]
+      local function guideItem(data)
+        for _, s in ipairs(data.inventory_slots or {}) do if s.inventory_id == id then return s end end
+      end
+      local a, b = guideItem(now), guideItem(after)
+      local worn = it and (it.title or it.name)
+      if a and b and worn and a.unique_name == worn and b.unique_name ~= worn then
+        local calc, base = build.calcsTab:GetMiscCalculator()
+        local lost = math.floor((base.Spirit or 0) - (calc({ repSlotName = slot }).Spirit or 0) + 0.5)
+        local new = b.unique_name or tostring(b.additional_text or ""):gsub("<[^>]*>", ""):gsub("[{}]", ""):match("^[^\r\n(]*"):gsub("%s+$", "")
+        if lost > 0 then out[#out + 1] = row("SPIRIT", lost, worn, new) end
+      end
+    end
+  end
+  local taken = {}
+  for _, node in pairs(build.spec.allocNodes) do if node.dn then taken[node.dn] = true end end
+  local need = ascensionLevel
+  for i, a in ipairs(now and guideAscendancy(now) or {}) do
+    if not taken[a.name] then
+      if need[i] and level >= need[i] - 6 then out[#out + 1] = row("ASC", i, a.name, need[i], i) end
+      break
+    end
+  end
+  return table.concat(out, "\n")
 end
 
 -- ---------------- next passives ----------------

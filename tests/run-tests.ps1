@@ -20,6 +20,36 @@ function Assert-NoLines($name, $out, $pattern) {
 Assert-Lines 'Load loads the test character' (Invoke-App 'Character') '^INFO\ttop\tLevel\t\d+'
 
 
+# ---- Minion counts: supports that raise a limit (Overabundance) are added to the number on the gem ----
+$sum = Invoke-App 'Summons' '@fixture\skills.json'
+Assert-Lines 'Overabundance I gives one extra Ravenous Swarm' $sum 'Ravenous Swarm=5'
+Assert-Lines 'A skill without a limit support keeps its count' $sum 'Wolf Pack=4'
+
+# ---- Now: skipped steps, what is coming up, and advice that lowers the damage ----
+$guide = Join-Path $PSScriptRoot 'fixtures\guide.build'
+$next = Join-Path $PSScriptRoot 'fixtures\next.build'
+$team = 'SetCounts=Ravenous Swarm=5|Wolf Pack=4|Skeletal Warrior=2'
+$missed = Invoke-App "$team;MissedSteps=$guide" ''
+Assert-Lines 'Skipped guide steps are shown as one group, with DPS from and to' $missed '^MISSED\t47\t48\t2\t[1-9]\d*\t[1-9]\d*$'
+Assert-NoLines 'Steps that simply come later are not called skipped' $missed '\t53\t'
+Assert-NoLines 'Without a guide nothing is skipped' (Invoke-App 'MissedSteps=' '') 'MISSED'
+Assert-Lines 'The skipped steps are only tried, not taken' (Invoke-App "MissedSteps=$guide;NextPassives=$guide" '') 'guide step #47'
+$soon = Invoke-App "ComingUp=$guide|$next|60|54" ''
+Assert-Lines 'Six levels before: the next part of the guide' $soon '^STAGE\t60$'
+Assert-Lines 'Spirit that is lost when the guide replaces a unique' $soon '^SPIRIT\t100\tEnfolding Dawn\tSleek Jacket$'
+Assert-Lines 'Third ascendancy with the level it needs' $soon '^ASC\t3\t.+\t60\t3$'
+$early = Invoke-App "ComingUp=$guide|$next|60|53" ''
+Assert-NoLines 'Seven levels before: nothing yet' $early '^(STAGE|SPIRIT|ASC)\t'
+$check = Invoke-App "$team;AdviceCheck=$guide|54" ''
+Assert-Lines 'A swap names what goes in, what goes out, and DPS from and to' $check '^CHECK\tRavenous Swarm\tRage III\tOverabundance I\t[1-9]\d*\t[1-9]\d*$'
+$kept = Invoke-App "$team;AdviceCheck=$guide|54;Advise=Campaign Minions|1|$guide|54" ''
+Assert-Lines 'The gems are only tried, not swapped' $kept 'Ravenous Swarm: add Rage III'
+
+Assert-Lines 'The group is found at once, before the DPS is worked out' (Invoke-App "MissedSteps=$guide|quick" '') '^MISSED\t47\t48\t2$'
+Assert-Lines 'The advice is checked one skill at a time' (Invoke-App "$team;AdviceCheck=$guide|54|1" '') '^CHECK\t[^\n]*\s*$'
+Assert-Lines 'The check says when there are no more skills' (Invoke-App "AdviceCheck=$guide|54|99" '') '^END$'
+Assert-Lines 'The third ascendancy in the to-do list says what it needs' $kept 'Ascendancy 3: .+ Needs a Djinn Barya with area level 60 or higher'
+
 # ---- Task 2: the guide drives the advice ----
 $guide = Join-Path $PSScriptRoot 'fixtures\guide.build'
 $adv = Invoke-App 'Advise' "Campaign Minions|1|$guide"

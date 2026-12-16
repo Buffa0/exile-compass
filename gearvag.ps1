@@ -1,6 +1,8 @@
 ﻿param([string]$TestItem, [string]$Shot, [switch]$TestSync, [string]$TestCall, [string]$TestArg, [string]$TestFixture)
 # Exile Compass: reads the item text you copy in the game and calculates it with Path of Building 2.
 $ErrorActionPreference = 'Stop'
+# there is no console window to read errors in, so they go to gearvag.log
+trap { if (-not $TestCall -and -not $TestItem) { try { Add-Content -Path (Join-Path $PSScriptRoot 'gearvag.log') -Value "$(Get-Date -Format 'HH:mm:ss') stopped: $($_.Exception.GetBaseException().Message) ($($_.InvocationInfo.ScriptLineNumber))" -Encoding utf8 } catch {} }; break }
 $pob = "$env:APPDATA\Path of Building Community (PoE2)"
 $builds = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Path of Building (PoE2)\Builds'
 if (-not (Test-Path "$pob\lua51.dll")) {
@@ -268,18 +270,58 @@ function Invoke-Engine($name, $arg = '') {
   if (-not $script:cache.ContainsKey($key)) { $script:cache[$key] = [Lua]::Call($name, [string]$arg) }
   $script:cache[$key]
 }
-# precomputes the heavy parts, one step at a time, so the tabs open instantly
+# precomputes the heavy parts, one step at a time, so the tabs open instantly. True = did one part, there may be more
+function Invoke-Warm {
+  $jobs = @(, @('Character', ''))
+  if ($script:isMinion) { $jobs += , @('Minions', '') }
+  $file = [string]$script:files[(Get-Step)]
+  if ($file) { $jobs += , @('MissedSteps', $file) }
+  $jobs += , @('NextUp', [string](Get-EngineStep))
+  foreach ($job in $jobs) {
+    if ($script:cache.ContainsKey("$($job[0])`n$($job[1])")) { continue }
+    $answer = Invoke-Engine $job[0] $job[1]
+    if ($job[0] -eq 'Minions') { [void](Get-TotalDps) }   # tells the engine how many skeletons you have, before anything is measured
+    if ($job[0] -eq 'MissedSteps' -and $answer) { Update-HomeLater }
+    return $true
+  }
+  # the guide's gem advice, one skill at a time
+  for ($k = 1; $file -and $k -le 30; $k++) {
+    $arg = "$file`n`n$k"
+    if ($script:cache.ContainsKey("AdviceCheck`n$arg")) { if ($script:cache["AdviceCheck`n$arg"] -eq 'END') { break }; continue }
+    $answer = Invoke-Engine 'AdviceCheck' $arg
+    if ($answer -eq 'END') { break }
+    if (Test-Lowers ($answer -split "`t")) { Update-HomeLater }
+    return $true
+  }
+  $false
+}
+# something new is worked out: redraw Now if it is the one showing
+function Update-HomeLater { if ($script:homeBox -and $script:view -eq 'item' -and -not $script:item) { Update-Home $script:homeBox } }
+# half a percent is noise, not a warning
+function Test-Lowers($f) { $f[0] -eq 'CHECK' -and [double]$f[5] -lt [double]$f[4] * 0.995 }
+# the guide's advice. A gem that would lower your total DPS becomes a warning instead of something to do
+function Get-Advice($step) {
+  $file = [string]$script:files[$step]
+  $lowers = @{}
+  for ($k = 1; $k -le 30; $k++) {
+    $answer = $script:cache["AdviceCheck`n$file`n`n$k"]
+    if ($null -eq $answer -or $answer -eq 'END') { break }
+    $f = $answer -split "`t"; if (Test-Lowers $f) { $lowers[$f[1]] = $f }
+  }
+  foreach ($line in ((Invoke-Engine 'Advise' "$step`n$([int][bool]$ui.Q1.IsChecked)`n$file") -split "`n")) {
+    $f = $line -split "`t"
+    $low = if ($f[1] -eq 'todo' -and $f[2] -eq 'Skills' -and $f[3] -match '^(.+?): add ') { $lowers[$Matches[1]] }
+    if (-not $low) { $line; continue }
+    $keep = if ($low[3]) { "keep $($low[3]) and wait with $($low[2])" } else { "wait with $($low[2])" }
+    "ADVICE`twarn`tSkills`t$($low[1]): $keep (the guide has this, but right now it would lower your total DPS from $('{0:N0}' -f [int]$low[4]) to $('{0:N0}' -f [int]$low[5]))"
+  }
+}
 $script:warm = New-Object Windows.Threading.DispatcherTimer
 $script:warm.Interval = [TimeSpan]::FromMilliseconds(1500)
 $script:warm.Add_Tick({
   try {
     if (-not $script:loaded) { return }
-    $jobs = @(, @('Character', ''))
-    if ($script:isMinion) { $jobs += , @('Minions', '') }
-    $jobs += , @('NextUp', [string](Get-EngineStep))
-    foreach ($job in $jobs) {
-      if (-not $script:cache.ContainsKey("$($job[0])`n$($job[1])")) { [void](Invoke-Engine $job[0] $job[1]); return }
-    }
+    if (Invoke-Warm) { return }
     $script:warm.Stop()
   } catch { $script:warm.Stop(); Write-Log "precompute: $($_.Exception.Message)" }
 })
@@ -291,7 +333,7 @@ $script:power.Interval = [TimeSpan]::FromMilliseconds(300)
 $script:power.Add_Tick({
   try {
     if (-not $script:loaded) { return }
-    if ([Lua]::Call('PowerStep', '') -eq '0') { $script:power.Stop(); if ($script:passBox) { Update-Passives $script:passBox }; if ($script:homeBox -and $script:view -eq 'item' -and -not $script:item) { Update-Home $script:homeBox } }
+    if ([Lua]::Call('PowerStep', '') -eq '0') { $script:power.Stop(); if ($script:passBox) { Update-Passives $script:passBox }; Update-HomeLater }
   } catch { $script:power.Stop(); Write-Log "passives: $($_.Exception.Message)" }
 })
 function Clear-Cache { $script:cache = @{}; $script:warm.Stop(); $script:warm.Start(); $script:power.Stop(); $script:power.Start() }
@@ -704,25 +746,32 @@ function Add-Dps {
   }
   [void]$ui.Body.Children.Add((New-Fold 'Skeleton suggestions' (New-Box $box '#27210f' '#d8b26a')))
 }
-function Show-Character {
-  Set-Tab 'char'
-  $ui.Body.Children.Clear()
+function Get-Character {
   $info = @{}
   foreach ($line in ((Invoke-Engine 'Character') -split "`n")) {
     $f = $line -split "`t"
     if (-not $info.ContainsKey($f[1])) { $info[$f[1]] = @() }
     $info[$f[1]] += , @($f[2], $f[3])
   }
-  $colors = @{ Strength = '#e8766b'; Dexterity = '#9fd89f'; Intelligence = '#8fb8f0'; Life = '#e8766b'; 'Energy Shield' = '#8fd0e8'; Mana = '#80a0f0'; Spirit = '#d8b26a'; Armour = '#c9c0ad'; Evasion = '#9fd89f'; Block = '#c9c0ad'; Fire = '#f09060'; Cold = '#80b0f0'; Lightning = '#e8d860'; Chaos = '#c090e0' }
-  Add-Head 'RESISTANCES'
-  [void]$ui.Body.Children.Add((New-TileRow @($info.res | ForEach-Object {
+  $info
+}
+function New-Resistances($res) {
+  New-TileRow @($res | ForEach-Object {
     $v = $_[1] -split '\|'
     $left = 75 - [int]$v[0]
     $sub = if ($_[0] -eq 'Chaos') { '' } elseif ($left -gt 0) { "$left to go" } else { 'capped' }
     # the shortfall is coloured on the orb itself: red when far from the cap, amber halfway, yellow close
     $subColor = if ($_[0] -eq 'Chaos' -or $left -le 0) { '#8d8069' } elseif ([int]$v[0] -lt 30) { '#ff8a7a' } elseif ([int]$v[0] -lt 60) { '#f0b060' } else { '#e8e0a0' }
     New-Orb $_[0] ([int]$v[0]) $sub $subColor
-  })))
+  })
+}
+function Show-Character {
+  Set-Tab 'char'
+  $ui.Body.Children.Clear()
+  $info = Get-Character
+  $colors = @{ Strength = '#e8766b'; Dexterity = '#9fd89f'; Intelligence = '#8fb8f0'; Life = '#e8766b'; 'Energy Shield' = '#8fd0e8'; Mana = '#80a0f0'; Spirit = '#d8b26a'; Armour = '#c9c0ad'; Evasion = '#9fd89f'; Block = '#c9c0ad'; Fire = '#f09060'; Cold = '#80b0f0'; Lightning = '#e8d860'; Chaos = '#c090e0' }
+  Add-Head 'RESISTANCES'
+  [void]$ui.Body.Children.Add((New-Resistances $info.res))
   $sbox = New-Object Windows.Controls.StackPanel
   foreach ($group in 'pool', 'def', 'attr') {
     [void]$sbox.Children.Add((New-TileRow @($info[$group] | ForEach-Object { New-Tile $_[0] $_[1] $colors[$_[0]] })))
@@ -1306,8 +1355,8 @@ function Send-Counts {
   if ($text -ceq $script:sentCounts) { return }
   $script:sentCounts = $text
   [void][Lua]::Call('SetCounts', $text)
-  # only comparisons and swap suggestions depend on the count
-  foreach ($k in @($script:cache.Keys)) { if ($k -match '^(Compare|NextUp)') { $script:cache.Remove($k) } }
+  # only these answers depend on the count
+  foreach ($k in @($script:cache.Keys)) { if ($k -match '^(Compare|NextUp|MissedSteps|AdviceCheck)') { $script:cache.Remove($k) } }
 }
 function Get-SettingsFile { Join-Path (Split-Path $builds) 'Settings.xml' }
 function Read-Value($file, $default = '') {
@@ -1550,9 +1599,8 @@ function Add-NextUp($step) {
 }
 
 function Add-GuideCheck($step) {
-  $text = (Invoke-Engine 'Advise' "$step`n$([int][bool]$ui.Q1.IsChecked)`n$($script:files[$step])")
   $cats = [ordered]@{}
-  foreach ($line in ($text -split "`n")) {
+  foreach ($line in (Get-Advice $step)) {
     $f = $line -split "`t"
     if ($f[0] -ne 'ADVICE' -or $f[1] -eq 'ok') { continue }
     if (-not $cats.Contains($f[2])) { $cats[$f[2]] = @() }
@@ -1689,11 +1737,54 @@ function Update-Home($box) {
   $hasGuide = [bool]$script:files[$step]
   if (-not $hasGuide) { $items = @(); $waiting = $false; $todo += , @('GUIDE', 'No guide chosen', 'Download a .build file from a Maxroll build guide (section "Build File Export", beta). Then click "Add file..." below, or put it in Documents\My Games\Path of Exile 2\BuildPlanner.') }
   $p = @($items | Sort-Object @{ Expression = { $order[$_[0]] } }, @{ Expression = { $_[4] } })
-  if ($p.Count) {
+  # a gap in the guide is one row for the whole group; it takes the place of the next single step
+  $gap = @(); $arg = [string]$script:files[$step]
+  if ($hasGuide) {
+    $gap = $script:cache["MissedSteps`n$arg"]
+    if ($null -eq $gap) { $gap = Invoke-Engine 'MissedSteps' "$arg`nquick" }
+    $gap = @($gap -split "`t")
+  }
+  if ($gap[0] -eq 'MISSED') {
+    $one = $gap[3] -eq '1'
+    $what = if ($one) { "You skipped step $($gap[1]) in your guide (1 point)" } else { "You skipped steps $($gap[1]) to $($gap[2]) in your guide ($($gap[3]) points)" }
+    $gives = if ($gap.Count -lt 6) { 'Working out what they give you...' } elseif ([int]$gap[5] -gt [int]$gap[4]) { "Taking them raises your total DPS from $('{0:N0}' -f [int]$gap[4]) to $('{0:N0}' -f [int]$gap[5])." } else { 'They do not raise your total DPS, but they can help in other ways.' }
+    if ($one) { $gives = $gives -replace '\bthem\b', 'it' -replace '^They do', 'It does' -replace '\bthey can\b', 'it can' -replace '\bthey give\b', 'it gives' }
+    $todo += , @('SKIPPED STEPS', $what, "You have already taken later steps. $gives")
+    $items = @($items | Where-Object { $_[3] -notmatch '^guide step #' }); $items = @($null) + $items
+  } elseif ($p.Count) {
     $cost = if ($p[0][2] -eq '?') { 'unknown path' } elseif ($p[0][2] -eq '1') { '1 point' } else { "$($p[0][2]) points" }
     $why = if ($p[0][3] -match '^guide step #(\d+)') { "Next in your guide (step #$($Matches[1])). Click it on your passive tree." } else { $p[0][3] }
     $todo += , @('PASSIVE POINT', "$($p[0][1])   ($cost)", $why)
   } elseif ($waiting) { $todo += , @('PASSIVE', 'Computing...', '') }
+  $advice = @()
+  foreach ($line in (Get-Advice $step)) {
+    $f = $line -split "`t"
+    if ($f[0] -eq 'ADVICE' -and ($f[1] -eq 'todo' -or $f[1] -eq 'warn')) { $advice += , @($f[1], $f[2], $f[3]) }
+  }
+  # warnings (resistances far from the cap etc.) come before gem suggestions
+  $advice = @($advice | Sort-Object @{ Expression = { if ($_[0] -ne 'warn') { 2 } elseif ($_[1] -eq 'Skills') { 1 } else { 0 } } })
+  $soon = @()
+  if ($hasGuide) {
+    $n = @($script:mins | Where-Object { $_[1] -gt $script:level } | Select-Object -First 1)
+    $soon = @((Invoke-Engine 'ComingUp' "$arg`n$(if ($n.Count) { $script:files[$n[0][0]] })`n$(if ($n.Count) { $n[0][1] })") -split "`n" | Where-Object { $_ })
+  }
+  if ($soon -match '^ASC') { $advice = @($advice | Where-Object { $_[1] -ne 'Ascendancy' }) }
+  $rows = @(); $got = 0
+  foreach ($f in $advice) {
+    if ($got -ge 2) { break }; $got++
+    $sub = if ($f[2] -match '\((the guide has[^)]*)\)$') { $Matches[1].Substring(0, 1).ToUpper() + $Matches[1].Substring(1) + '.' } else { '' }
+    if ($f[2] -match '^(\w+) res (-?\d+) %, (\d+) to go') { $f = @($f[0], $f[1], "Your $($Matches[1].ToLower()) resistance is $($Matches[2]) %"); $sub = "It should be 75 %, so you need $($Matches[3]) more from your gear." }
+    $lab = if ($f[1] -eq 'Skills' -and $f[0] -eq 'warn') { 'WAIT WITH GEM' } elseif ($f[1] -eq 'Skills') { 'MISSING GEM' } elseif ($f[1] -eq 'Defence') { 'DEFENCE' } else { $f[1].ToUpper() }
+    $rows += , @($lab, ($f[2] -replace '\s*\(the guide has.*\)$', ''), $sub, $f[0])
+  }
+  # warnings first, then what is coming up, then suggestions
+  foreach ($r in $rows) { if ($r[3] -eq 'warn') { $todo += , $r } }
+  $spirit = @($soon -match '^SPIRIT' | ForEach-Object { $f = $_ -split "`t"; "Your $($f[2]) gives $($f[1]) Spirit. The guide swaps it for another item ($($f[3])), so you lose that Spirit unless the new one has some." })
+  foreach ($line in $soon) {
+    $f = $line -split "`t"
+    if ($f[0] -eq 'STAGE') { $todo += , @('COMING UP', "At level $($f[1]) your guide moves on to $($n[0][0])", ($spirit -join ' ')) }
+    elseif ($f[0] -eq 'ASC') { $todo += , @('ASCENDANCY', "Your $(@{ '3' = 'third'; '4' = 'fourth' }[$f[1]]) ascendancy needs a Djinn Barya with area level $($f[3]) or higher", "Clear $($f[4]) floors in the Trial of the Sekhemas with it. The guide then picks $($f[2]).") }
+  }
   $names = @{ 'Weapon 1' = 'Weapon'; 'Weapon 1 Swap' = 'Weapon'; 'Helmet' = 'Helmet'; 'Body Armour' = 'Body armour'; 'Gloves' = 'Gloves'; 'Boots' = 'Boots'; 'Amulet' = 'Amulet'; 'Ring 1' = 'Ring 1'; 'Ring 2' = 'Ring 2'; 'Belt' = 'Belt' }
   $next = @(); if ($hasGuide) { $next = @((Invoke-Engine 'NextUp' (Get-EngineStep)) -split "`n" | Where-Object { $_.StartsWith('NEXT') }) }
   if ($next.Count) {
@@ -1701,20 +1792,7 @@ function Update-Home($box) {
     $why = if ($f[2] -match '^now gives (.+)$') { "Your current $slot adds only $($Matches[1]) compared with wearing nothing there. A better one helps." } elseif ($f[2] -match 'empty') { "You have nothing in this slot." } else { $f[2] }
     $todo += , @('ITEM', "Replace your $slot", $why)
   }
-  $advice = @()
-  foreach ($line in ((Invoke-Engine 'Advise' "$step`n$([int][bool]$ui.Q1.IsChecked)`n$($script:files[$step])") -split "`n")) {
-    $f = $line -split "`t"
-    if ($f[0] -eq 'ADVICE' -and ($f[1] -eq 'todo' -or $f[1] -eq 'warn')) { $advice += , @($f[1], $f[2], $f[3]) }
-  }
-  # warnings (resistances far from the cap etc.) come before gem suggestions
-  $advice = @($advice | Sort-Object @{ Expression = { if ($_[0] -eq 'warn') { 0 } else { 1 } } })
-  $got = 0
-  foreach ($f in $advice) {
-    if ($got -ge 2) { break }; $got++
-    $sub = if ($f[2] -match '\((the guide has[^)]*)\)$') { $Matches[1].Substring(0, 1).ToUpper() + $Matches[1].Substring(1) } else { '' }
-    $lab = if ($f[1] -eq 'Skills') { 'MISSING GEM' } elseif ($f[1] -eq 'Defence') { 'DEFENCE' } else { $f[1].ToUpper() }
-    $todo += , @($lab, ($f[2] -replace '\s*\(the guide has.*\)$', ''), $sub)
-  }
+  foreach ($r in $rows) { if ($r[3] -ne 'warn') { $todo += , $r } }
   $more = [Math]::Max(0, $advice.Count - $got) + [Math]::Max(0, $items.Count - 1) + [Math]::Max(0, $next.Count - 1)
   if (-not $todo.Count) { [void]$box.Children.Add((New-Text 'Nothing urgent right now.' '#7fc97f' 13)); return }
   foreach ($t in $todo) {
@@ -1785,6 +1863,12 @@ function Show-Home {
   if (-not $script:loaded) { Show-Message $help; return }
   $ui.Body.Children.Clear()
   Add-Welcome
+  # the resistances in short, above the fold (the Character tab has the big ones)
+  [void]$ui.Body.Children.Add((New-TileRow @((Get-Character).res | ForEach-Object {
+    $v = [int]($_[1] -split '\|')[0]
+    $sub = if ($_[0] -eq 'Chaos') { ' ' } elseif ($v -lt 75) { "$(75 - $v) to go" } else { 'capped' }
+    New-Tile "$($_[0]) res" "$v%" @{ Fire = '#f09060'; Cold = '#80b8f0'; Lightning = '#f0e080'; Chaos = '#c090e8' }[$_[0]] $sub
+  })))
   $stack = New-Object Windows.Controls.StackPanel
   [void]$stack.Children.Add((New-Head 'NEXT STEPS' 'The most useful things to do right now'))
   $box = New-Object Windows.Controls.StackPanel
@@ -1834,6 +1918,7 @@ $ui.AlertOpen.Add_Click($openPob)
 Initialize-Profiles
 if ($TestItem) {
   [void](Update-Character)
+  if ($Shot -and $TestItem -eq 'home') { while (Invoke-Warm) { } }
   if ($TestItem -eq 'welcome') { $welcomeFile = Join-Path $env:TEMP 'gv-welcome-shot.txt'; Remove-Item -LiteralPath $welcomeFile -ErrorAction SilentlyContinue; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'start') { Show-Start; $text = 'ok' } elseif ($TestItem -eq 'alert') { Set-Alert 'Sync is not working, trying again in 5 minutes. The login has expired. Open PoB2 and fetch the character list once.'; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'noguide') { Import-Guide ''; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'attack') { $script:isMinion = $false; Show-Character; $text = 'ok' } elseif ($TestItem -eq 'home') { Show-Home; $text = 'ok' } elseif ($TestItem -eq 'char') { Show-Character; $text = (Invoke-Engine 'Character') } elseif ($TestItem -eq 'gear') { [void][Lua]::Call('PowerAll', '300'); Show-Gear;$text = (Invoke-Engine 'Advise' "$(Get-Step)`n1") } else {
   $script:item = [IO.File]::ReadAllText($TestItem, [Text.Encoding]::UTF8)
   $text = (Invoke-Engine 'Compare' $script:item)
@@ -1909,7 +1994,8 @@ function Update-Jobs {
     }
   } elseif ($ok -and $last -eq 'ok') {
     Write-Log "updated to $($script:updLatest)"
-    Start-Process powershell -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$PSCommandPath`""
+    # conhost --headless: Windows Terminal otherwise shows a console window even with -WindowStyle Hidden
+    Start-Process conhost.exe -ArgumentList '--headless', 'powershell.exe', '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$PSCommandPath`""
     $win.Close()
   } else {
     $ui.UpdText.Text = "The update did not work and nothing was changed. $why"

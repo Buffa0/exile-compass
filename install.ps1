@@ -80,8 +80,10 @@ try {
     Unblock-File (Join-Path $Dest $f)
   }
   $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $ShortcutDir 'Exile Compass.lnk'))
-  $link.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-  $link.Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $Dest 'gearvag.ps1')`""
+  # conhost --headless: Windows Terminal otherwise shows an extra console window even with -WindowStyle Hidden
+  $link.TargetPath = "$env:SystemRoot\System32\conhost.exe"
+  $link.IconLocation = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe,0"
+  $link.Arguments = "--headless powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File `"$(Join-Path $Dest 'gearvag.ps1')`""
   $link.WorkingDirectory = $Dest
   $link.Save()
   Write-Host "Done. Exile Compass is in $Dest and has a shortcut on the desktop." -ForegroundColor Green
