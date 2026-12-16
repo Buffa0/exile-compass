@@ -1421,10 +1421,9 @@ function New-HistoryRun($name, $old, $new) {
 }
 function Add-History {
   $lines = @(Get-Content -LiteralPath (Join-Path $script:pdir 'historik.txt') -Encoding UTF8 -Tail 15 -ErrorAction SilentlyContinue)
-  if (-not $lines.Count) { return }
   [array]::Reverse($lines)
   $stack = New-Object Windows.Controls.StackPanel
-  [void]$stack.Children.Add((New-Text 'Every sync that changed your DPS or Def, newest first.' '#9a907e' 11))
+  [void]$stack.Children.Add((New-Text $(if ($lines.Count) { 'Every sync that changed your DPS or Def, newest first.' } else { 'No changes yet. When a sync changes your DPS or Def, it shows up here with what changed.' }) '#9a907e' 11))
   foreach ($line in $lines) {
     $f = $line -split "`t"
     if ($f.Count -lt 6) { continue }
