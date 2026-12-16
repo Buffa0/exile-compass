@@ -1161,7 +1161,7 @@ function New-CheckBoxList($item) {
 
 # with two slots to choose from (rings): which one the item is better in, from the engine's verdict lines
 function Get-BestSlot($text) {
-  $rank = @{ take = 3; same = 2; mixed = 1; keep = 0 }; $slots = @(); $cur = $null
+  $rank = @{ take = 3; mixed = 2; same = 1; keep = 0 }; $slots = @(); $cur = $null
   foreach ($line in ($text -split "`n")) {
     $f = $line -split "`t"
     if ($f[0] -eq 'SLOT') { $cur = @{ slot = $f[1]; worn = $f[2] }; $slots += , $cur }
@@ -1169,7 +1169,7 @@ function Get-BestSlot($text) {
   }
   if ($slots.Count -lt 2) { return }
   $best = $slots | Sort-Object { $rank[$_.v] * 1000 + $_.score } -Descending | Select-Object -First 1
-  if ($rank[$best.v] -ge 2 -and $best.v -eq 'take') { "Best swap: $($best.slot), in place of $($best.worn)." }
+  if ($best.v -eq 'take') { "Best swap: $($best.slot), in place of $($best.worn)." }
   elseif ($best.v -eq 'mixed') { "Closest to worth it: $($best.slot), in place of $($best.worn). It has a cost, so read the red line." }
   else { 'Neither slot is clearly better with this item.' }
 }
