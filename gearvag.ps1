@@ -277,6 +277,10 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <CheckBox x:Name="Follow" IsChecked="True" Margin="0,0,0,8">Switch profile to the character I play</CheckBox>
             <CheckBox x:Name="Auto" IsChecked="True" Margin="0,0,0,8">Sync automatically</CheckBox>
             <CheckBox x:Name="OnTop" IsChecked="True" Margin="0,0,0,8">Keep this window on top of the game</CheckBox>
+            <WrapPanel Margin="0,0,0,8">
+              <Button x:Name="CheckNow" Padding="10,4" Margin="0,0,8,0">Check for updates</Button>
+              <TextBlock x:Name="UpdState" Foreground="#a09684" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </WrapPanel>
             <Expander Header="QUEST REWARDS" Margin="0,4,0,4">
               <StackPanel Margin="0,6,0,0">
                 <TextBlock Foreground="#a09684" TextWrapping="Wrap" Margin="0,0,0,6">The game does not tell us which quest rewards you have taken. Tick them once, or your numbers will be too low.</TextBlock>
@@ -286,7 +290,7 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <Expander Header="MORE SETTINGS" Margin="0,4,0,0">
               <StackPanel Margin="0,8,0,0">
               <CheckBox x:Name="SoundOn" IsChecked="True" Margin="0,0,0,8">Play a sound when an item is worth a look</CheckBox>
-              <CheckBox x:Name="CheckUpd" IsChecked="True" Margin="0,0,0,8" ToolTip="Asks github.com once a day if there is a new version. Nothing is installed until you click Update now.">Check for new versions</CheckBox>
+              <CheckBox x:Name="CheckUpd" IsChecked="True" Margin="0,0,0,8" ToolTip="Asks github.com at start and then every hour if there is a new version. Nothing is installed until you click Update now.">Check for new versions</CheckBox>
               <CheckBox x:Name="Hide" IsChecked="True" Margin="0,0,0,8">Hide the comparison after 90 seconds</CheckBox>
               <CheckBox x:Name="Toast" IsChecked="True" Margin="0,0,0,8">Quick verdict when you press Ctrl+C</CheckBox>
               <TextBlock Text="Quick verdict position" Foreground="#a09684" Margin="0,0,0,4"/>
@@ -356,7 +360,7 @@ namespace Gv {
     } catch { Write-Log "taskbar name: $($_.Exception.Message)" }
   })
 } catch {}
-$ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','GuideBar','GuideText','GuideAdd','GuideNo','TabItem','TabChar','TabGear','TabGuide','Cog','Settings','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Quests','Body','Author','ShowWelcome','OnTop','SoundOn','CheckUpd','VerText','Live','LiveChange','LiveBar','LiveDone','LiveRest','UpdBar','UpdText','UpdNow','UpdLater') { $ui[$n] = $win.FindName($n) }
+$ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','GuideBar','GuideText','GuideAdd','GuideNo','TabItem','TabChar','TabGear','TabGuide','Cog','Settings','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Quests','Body','Author','ShowWelcome','OnTop','SoundOn','CheckUpd','VerText','Live','LiveChange','LiveBar','LiveDone','LiveRest','UpdBar','UpdText','UpdNow','UpdLater','CheckNow','UpdState') { $ui[$n] = $win.FindName($n) }
 $ui.ShowWelcome.Add_Click({ Remove-Item -LiteralPath $welcomeFile -ErrorAction SilentlyContinue; Open-View { Show-Latest } })
 $ui.Author.Add_RequestNavigate({ param($s, $e) Start-Process 'https://github.com/Buffa0'; $e.Handled = $true })
 . (Join-Path $PSScriptRoot 'tema.ps1')
@@ -983,9 +987,29 @@ function Show-Character {
   $sf = New-Fold "STATS  level $($info.top[0][1])" $sbox; $sf.IsExpanded = $true
   [void]$ui.Body.Children.Add($sf)
   Add-Dps
+  if (-not $script:isMinion) { Add-SkillDamage $info.skill $info.detail }
   Add-History
 }
 
+# one row per skill, click it for the breakdown; value is "damage per hit|DPS"
+function Add-SkillDamage($skills, $detail) {
+  if (-not $skills) { return }
+  $box = New-Object Windows.Controls.StackPanel
+  foreach ($r in $skills) {
+    $dps = [int]($r[1] -split '\|')[1]
+    $body = New-Object Windows.Controls.StackPanel; $body.Margin = '8,2,0,6'
+    foreach ($d in @($detail | Where-Object { $_[0] -ceq $r[0] })) {
+      $part = $d[1].StartsWith('# ')
+      $line = New-Text ($d[1] -replace '^# ', '') $(if ($part) { '#c9a862' } else { '#c9c0ad' }) 12 -Bold:$part
+      $line.TextWrapping = 'Wrap'; [void]$body.Children.Add($line)
+    }
+    $head = New-Text ('{0}:  {1:N0} DPS' -f $r[0], $dps) '#f0e2c0' 13 -Bold; $head.TextWrapping = 'Wrap'
+    [void]$box.Children.Add((New-Object Windows.Controls.Expander -Property @{ Header = $head; Content = $body; Margin = '0,4,0,0' }))
+  }
+  $hint = New-Text 'Click a skill to see what it does.' '#a09684' 11; [void]$box.Children.Insert(0, $hint)
+  $fold = New-Fold 'DAMAGE PER SKILL' (New-Box $box); $fold.IsExpanded = $true
+  [void]$ui.Body.Children.Add($fold)
+}
 function Get-PictureDir($step) {
   Join-Path $PSScriptRoot "bilder\$($script:guideName)\$step"
 }
@@ -2317,12 +2341,12 @@ $save.Add_Tick({
 $save.Start()
 if ($script:profile) { Show-Home } else { Show-Start }
 # update check and install run in background jobs; the timer picks up the result
-$script:updJob = $null; $script:updKind = ''; $script:updNext = (Get-Date).AddSeconds(20); $script:updLatest = ''; $script:updSkip = ''
+$script:updJob = $null; $script:updKind = ''; $script:updNext = (Get-Date).AddSeconds(3); $script:updAsked = $false; $script:updLatest = ''; $script:updSkip = ''
 $updFile = Join-Path $PSScriptRoot 'update.ps1'
 function Update-Jobs {
   if (-not $script:updJob) {
-    if ($ui.CheckUpd.IsChecked -and (Get-Date) -ge $script:updNext) {
-      $script:updNext = (Get-Date).AddHours(24); $script:updKind = 'check'
+    if ($script:updAsked -or ($ui.CheckUpd.IsChecked -and (Get-Date) -ge $script:updNext)) {
+      $script:updNext = (Get-Date).AddHours(1); $script:updKind = 'check'
       $script:updJob = Start-Job -ArgumentList $updFile, $updateBase, $PSScriptRoot -ScriptBlock { param($f, $u, $d) . $f; Get-MissingIcon $u $d; Get-LatestVersion $u }
     }
     return
@@ -2334,6 +2358,10 @@ function Update-Jobs {
   Remove-Job $script:updJob -Force; $script:updJob = $null
   $last = "$($out | Select-Object -Last 1)"
   if ($script:updKind -eq 'check') {
+    if ($script:updAsked) {
+      $script:updAsked = $false; $ui.CheckNow.IsEnabled = $true
+      $ui.UpdState.Text = if (-not $last) { 'Could not reach GitHub. Try again later.' } elseif (Test-NewerVersion $script:Version $last) { "Version $last is out, see the box at the top." } else { "You have the newest version ($($script:Version))." }
+    }
     if ($last -and (Test-NewerVersion $script:Version $last) -and $last -ne $script:updSkip) {
       $script:updLatest = $last
       $ui.UpdText.Text = "A new version of Exile Compass is out: $last (you have $($script:Version))."
@@ -2356,6 +2384,8 @@ $ui.UpdNow.Add_Click({
     $script:updJob = Start-Job -ArgumentList $updFile, $updateBase, $PSScriptRoot -ScriptBlock { param($f, $u, $d) . $f; Install-Update $u $d }
   }
 })
+# asked for by hand: also shows a version you said "Later" to; an ongoing job is finished first
+$ui.CheckNow.Add_Click({ $script:updSkip = ''; $script:updAsked = $true; $ui.CheckNow.IsEnabled = $false; $ui.UpdState.Text = 'Checking...' })
 $ui.UpdLater.Add_Click({ $script:updSkip = $script:updLatest; $ui.UpdBar.Visibility = 'Collapsed' })
 $timer = New-Object Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(500)

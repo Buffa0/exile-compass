@@ -1274,6 +1274,55 @@ function Attack()
   return row("ATTACK", "main", math.floor(dps(o) + 0.5), StripEscapes(tostring(name)))
 end
 
+-- what one skill does, in plain lines, from the last calculation
+local function detail(s)
+  local lines = {}
+  local function add(...) lines[#lines + 1] = string.format(...) end
+  local function has(v) return (v or 0) >= 1 end
+  if has(s.AverageDamage) then
+    local types = {}
+    for _, t in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+      local v = s[t .. "HitAverage"] or (s.MainHand and s.MainHand[t .. "HitAverage"]) or 0
+      if has(v) then types[#types + 1] = string.format("%.0f %s", v, t:lower()) end
+    end
+    add("Hit: %.0f damage on average%s", s.AverageDamage, #types > 0 and (" (before crits: " .. table.concat(types, ", ") .. ")") or "")
+    if (s.Speed or 0) > 0 then add("Uses per second: %.2f", s.Speed) end
+    if (s.CritChance or 0) > 0 then add("Critical hit chance: %.1f %%", s.CritChance) end
+    if s.HitChance and s.HitChance < 100 then add("Chance to hit: %.0f %%", s.HitChance) end
+  end
+  if has(s.TotalDPS) then add("From hits: %.0f damage per second", s.TotalDPS) end
+  for _, a in ipairs({ "Poison", "Bleed", "Ignite" }) do
+    local v = s["Total" .. a .. "DPS"] or s[a .. "DPS"]
+    if has(v) then
+      local time, chance = s[a .. "Duration"], s[a .. "Chance"]
+      add("%s: %.0f damage per second%s%s", a, v, time and string.format(" for %.1f seconds", time) or "",
+        (chance and chance < 100) and string.format(", %.0f %% chance per hit", chance) or "")
+    end
+  end
+  if has(s.ManaCost) then add("Mana cost: %.0f", s.ManaCost) end
+  return lines
+end
+-- a skill can have several parts (an arrow and the burst it leaves); PoB works out one at a time
+local function details(group)
+  local main = build.calcsTab.mainEnv and build.calcsTab.mainEnv.player.mainSkill
+  local effect = main and main.activeEffect
+  local granted, src = effect and effect.grantedEffect, effect and effect.srcInstance
+  local out = build.calcsTab.mainOutput
+  if out.Minion then return detail(out.Minion) end
+  if not (granted and src and granted.statSets and #granted.statSets > 1) then return detail(out) end
+  local lines, saved = {}, src.statSet
+  for i, set in ipairs(granted.statSets) do
+    src.statSet = { [granted.id] = i }; recalc()
+    local part = detail(build.calcsTab.mainOutput)
+    if #part > 0 then
+      lines[#lines + 1] = "# " .. StripEscapes(tostring(set.label or ("Part " .. i)))
+      for _, l in ipairs(part) do lines[#lines + 1] = l end
+    end
+  end
+  src.statSet = saved; recalc()
+  return lines
+end
+
 -- The same information as the game's character window. Lines: INFO, group, name, value
 function Character()
   local o = build.calcsTab.mainOutput
@@ -1288,10 +1337,13 @@ function Character()
       build.mainSocketGroup = i; recalc()
       local s = build.calcsTab.mainOutput
       local hit = (s.Minion and s.Minion.AverageDamage) or s.AverageDamage or 0
-      local total = dps(s)
+      -- this skill alone: dps() would give Full DPS on every row
+      local total = (s.Minion and s.Minion.CombinedDPS) or s.CombinedDPS or 0
       if not s.Minion and tostring(group.source):match("Default Attack") and s.FiringRate then total = hit * s.FiringRate end
       if s.Minion then label = label .. " (per minion)" end
-      if hit > 0 or total > 0 then add("skill", label, math.floor(hit + 0.001) .. "|" .. math.floor(total + 0.001)) end
+      if hit > 0 or total > 0 then add("skill", label, math.floor(hit + 0.5) .. "|" .. math.floor(total + 0.5))
+        for _, l in ipairs(details(group)) do out[#out + 1] = row("INFO", "detail", label, l) end
+      end
     end
   end
   build.mainSocketGroup = original; recalc()

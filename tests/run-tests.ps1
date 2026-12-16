@@ -18,6 +18,8 @@ function Assert-NoLines($name, $out, $pattern) {
 }
 
 Assert-Lines 'Load loads the test character' (Invoke-App 'Character') '^INFO\ttop\tLevel\t\d+'
+Assert-Lines 'Damage per skill has damage per hit and DPS' (Invoke-App 'Character') '^INFO\tskill\t[^\t]+\t\d+\|\d+\s*$'
+Assert-Lines 'A skill has a breakdown' (Invoke-App 'Character') '^INFO\tdetail\t[^\t]+\t.+'
 
 
 # ---- Minion counts: supports that raise a limit (Overabundance) are added to the number on the gem ----
