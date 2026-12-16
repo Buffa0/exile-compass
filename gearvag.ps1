@@ -2287,7 +2287,7 @@ $timer.Add_Tick({
       if (-not $j.Error -and $j.Gen -eq $script:gen) { $script:cache["$($j.Fn)`n$($j.Arg)"] = $j.Result }
       if ($j.Fn -eq 'Compare' -and -not $j.Error) { $script:cmpJob = [Lua]::Begin('PriceQuery', $j.Arg, $script:gen) }
       else {
-        try { if ($j.Error -and $j.Fn -eq 'Compare') { throw $j.Error }; $answer = (Invoke-Engine 'Compare' $script:item); Show-Result $answer; if ($ui.Toast.IsChecked) { Show-Toast $answer }; if ($ui.SoundOn.IsChecked -and (Get-Quick $answer).loud) { [System.Media.SystemSounds]::Exclamation.Play() }; Write-Log "showing item: $(($script:item -split "`n")[2].Trim())" } catch { Write-Log "error: $($_.Exception.Message)"; Show-Message "Something went wrong:`n$($_.Exception.Message)" } }
+        try { if ($j.Error -and $j.Fn -eq 'Compare') { throw $j.Error }; $answer = (Invoke-Engine 'Compare' $script:item); Show-Result $answer; if ($ui.Toast.IsChecked) { Show-Toast $answer }; if ($ui.SoundOn.IsChecked -and (Get-Quick $answer).loud) { [System.Media.SystemSounds]::Exclamation.Play() }; Write-Log "showing item: $(($script:item -split "`n")[2].Trim())" } catch { Write-Log "error: $($_.Exception.Message)"; Show-Message "Something went wrong:`n$($_.Exception.Message)" }
       }
     }
   }
