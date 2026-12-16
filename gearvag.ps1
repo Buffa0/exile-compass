@@ -1170,7 +1170,7 @@ function Get-BestSlot($text) {
   if ($slots.Count -lt 2) { return }
   $best = $slots | Sort-Object { $rank[$_.v] * 1000 + $_.score } -Descending | Select-Object -First 1
   if ($best.v -eq 'take') { "Best swap: $($best.slot), in place of $($best.worn)." }
-  elseif ($best.v -eq 'mixed') { "Closest to worth it: $($best.slot), in place of $($best.worn). It has a cost, so read the red line." }
+  elseif ($best.v -eq 'mixed') { "Closest to worth it: $($best.slot), in place of $($best.worn). It has a cost, so check the table." }
   else { 'Neither slot is clearly better with this item.' }
 }
 function Show-Result($text) {
