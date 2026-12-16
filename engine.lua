@@ -895,6 +895,9 @@ end
 
 -- Answer "YES" if the character has any active skill that gives minions (companion, skeletons, wolves...), otherwise "NO".
 -- Only reads the gems' data, so no recalculation is needed.
+-- effective hit pool: how much damage the character can take in all
+function Ehp() return round(build.calcsTab.mainOutput.TotalEHP or 0) end
+
 function IsMinionBuild()
   for _, group in ipairs(build.skillsTab.socketGroupList) do
     if group.enabled then

@@ -231,5 +231,42 @@ Assert-True 'A missing icon is fetched' ((Test-Path $icoApp) -and (Get-Item $ico
 Assert-True 'Your own files are not touched' ((Get-Content (Join-Path $app 'antal.txt') -Raw) -match 'keep me')
 Stop-Job $usrv; Remove-Job $usrv -Force
 Remove-Item $srv, $app -Recurse -Force -ErrorAction SilentlyContinue
+# ---- Task 12: downloaded .build files are found and added ----
+$ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'gearvag.ps1'), [ref]$null, [ref]$null)
+foreach ($fn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Find-NewBuilds', 'Add-BuildFiles', 'Get-BuildTarget', 'Get-GuideName' }, $false)) { . ([scriptblock]::Create($fn.Extent.Text)) }
+$box = Join-Path $env:TEMP "gv-dl-$([guid]::NewGuid().ToString('N'))"; $dl = "$box\Downloads"; $bp = "$box\BuildPlanner"
+[void](New-Item -ItemType Directory $dl, $bp)
+$g = '{"name":"x","passives":[]}'
+Set-Content "$dl\My Guide 1 Start.build" $g
+Set-Content "$dl\other.build" 'not a build guide'
+Set-Content "$dl\readme.txt" $g
+$found = @(Find-NewBuilds $dl $bp @())
+Assert-True 'A downloaded guide is found, other files are not' ($found.Count -eq 1 -and $found[0].file -eq 'My Guide 1 Start.build' -and -not $found[0].update)
+Assert-True 'A file you said no to is not asked about again' (@(Find-NewBuilds $dl $bp @($found[0].key)).Count -eq 0)
+$name = Add-BuildFiles $found $bp
+Assert-True 'Adding copies the file and keeps the download' ($name -eq 'My Guide' -and (Test-Path "$bp\My Guide 1 Start.build") -and (Test-Path "$dl\My Guide 1 Start.build"))
+Assert-True 'A guide that is already added is not offered' (@(Find-NewBuilds $dl $bp @()).Count -eq 0)
+Set-Content "$dl\My Guide 1 Start (1).build" '{"name":"x","passives":[1]}'
+(Get-Item "$dl\My Guide 1 Start (1).build").LastWriteTime = (Get-Date).AddMinutes(5)
+$upd = @(Find-NewBuilds $dl $bp @())
+Assert-True 'A newer download of the same guide is offered as an update' ($upd.Count -eq 1 -and $upd[0].update -and $upd[0].file -eq 'My Guide 1 Start.build')
+[void](Add-BuildFiles $upd $bp)
+Assert-True 'The update replaces the guide without a second copy' (@(Get-ChildItem $bp).Count -eq 1 -and (Get-Content "$bp\My Guide 1 Start.build" -Raw) -match '\[1\]')
+Assert-True 'Nothing is found without a Downloads folder' (@(Find-NewBuilds "$box\nothing" $bp @()).Count -eq 0)
+Remove-Item $box -Recurse -Force
+
+# ---- Task 13: status line and Pain Offering bar ----
+foreach ($fn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Format-Ago', 'Format-Change' }, $false)) { . ([scriptblock]::Create($fn.Extent.Text)) }
+Assert-True 'Under a minute is just now' ((Format-Ago ([TimeSpan]::FromSeconds(59))) -eq 'just now')
+Assert-True 'Minutes are counted whole' ((Format-Ago ([TimeSpan]::FromSeconds(179))) -eq '2 min ago')
+Assert-True 'Long ago is in hours' ((Format-Ago ([TimeSpan]::FromMinutes(125))) -eq '2 h ago')
+$up = Format-Change 'DPS' 100 108; $down = Format-Change 'Def' 100 97
+Assert-True 'A rise is shown with arrow and percent' ($up.text -eq "DPS $([char]0x25B2) 8 %" -and $up.way -eq 1)
+Assert-True 'A fall is shown with arrow and percent' ($down.text -eq "Def $([char]0x25BC) 3 %" -and $down.way -eq -1)
+Assert-True 'No change says unchanged' ((Format-Change 'Def' 100 100).text -eq 'Def unchanged')
+Assert-True 'A very small change is not shown as 0 %' ((Format-Change 'DPS' 1000 1002).text -eq "DPS $([char]0x25B2) <1 %")
+Assert-True 'A missing number gives nothing' ($null -eq (Format-Change 'DPS' 0 100))
+Assert-Lines 'The engine gives the effective hit pool' (Invoke-App 'Ehp') '^[1-9]\d*\s*$'
+
 "`n$script:pass PASS, $script:fail FAIL"
 if ($script:fail) { exit 1 }

@@ -147,6 +147,34 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#a09684"/><Setter Property="Margin" Value="0,0,12,0"/><Setter Property="FontSize" Value="12"/></Style>
+    <Style TargetType="Expander">
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <StackPanel>
+            <ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" Cursor="Hand" HorizontalAlignment="Left" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" Foreground="#e8c878" FontFamily="Palatino Linotype, Georgia" FontWeight="Bold" FontSize="13">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <StackPanel Orientation="Horizontal" Background="Transparent" Margin="4,2,8,2">
+                    <Grid Width="20" Height="20" Margin="0,0,10,0">
+                      <Rectangle x:Name="d" Width="13" Height="13" Fill="#1a140d" Stroke="#d8b26a" StrokeThickness="1.3" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><RotateTransform Angle="45"/></Rectangle.RenderTransform></Rectangle>
+                      <Path x:Name="a" Data="M0,0 L4,4 L0,8" Stroke="#ffe7b0" StrokeThickness="1.6" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ContentPresenter VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="d" Property="Fill" Value="#6b4a18"/><Setter TargetName="a" Property="Data" Value="M0,0 L4,4 L8,0"/></Trigger>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="d" Property="Stroke" Value="#f3dfa6"/></Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="d" Property="Stroke" Value="#ffffff"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ToggleButton.Template>
+            </ToggleButton>
+            <ContentPresenter x:Name="body" Visibility="Collapsed"/>
+          </StackPanel>
+          <ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="True"><Setter TargetName="body" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
   </Window.Resources>
   <Grid x:Name="Root">
   <DockPanel Margin="12">
@@ -157,7 +185,12 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
           <StackPanel>
             <TextBlock x:Name="Title" FontFamily="Palatino Linotype, Georgia" FontSize="25" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
             <TextBlock x:Name="Sub" FontFamily="Palatino Linotype, Georgia" FontSize="12" Foreground="#b4a586" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="LiveChange" FontSize="12" FontWeight="Bold" Margin="0,4,0,0" Visibility="Collapsed"/>
             <TextBlock x:Name="Live" FontSize="11" Foreground="#8a8070" TextWrapping="Wrap" Margin="0,3,0,0"/>
+            <Grid x:Name="LiveBar" Height="2" Margin="0,4,0,0" Visibility="Collapsed">
+              <Grid.ColumnDefinitions><ColumnDefinition x:Name="LiveDone" Width="0*"/><ColumnDefinition x:Name="LiveRest" Width="60*"/></Grid.ColumnDefinitions>
+              <Border Background="#d8b26a"/><Border Grid.Column="1" Background="#2a241a"/>
+            </Grid>
           </StackPanel>
         </DockPanel>
         <WrapPanel x:Name="Chips" Visibility="Collapsed"/>
@@ -182,7 +215,16 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <TextBlock x:Name="NewText" Foreground="#e8e0d0" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
           </DockPanel>
         </Border>
-        <Expander Header="Settings" Foreground="#a09684" FontSize="12" Margin="0,4,0,0">
+        <Border x:Name="GuideBar" Visibility="Collapsed" Background="#27210f" BorderBrush="#d8b26a" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,4,0,0">
+          <StackPanel>
+            <TextBlock x:Name="GuideText" Foreground="#e8e0d0" FontSize="12" TextWrapping="Wrap"/>
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+              <Button x:Name="GuideAdd" Padding="10,3">Add guide</Button>
+              <Button x:Name="GuideNo" Padding="10,3" Margin="6,0,0,0">No thanks</Button>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Expander Header="SETTINGS" Foreground="#a09684" FontSize="12" Margin="0,4,0,0">
           <StackPanel Margin="0,8,0,0">
             <TextBlock x:Name="SyncInfo" Foreground="#a09684" Margin="0,0,0,8" TextWrapping="Wrap"/>
             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
@@ -273,7 +315,7 @@ namespace Gv {
     } catch { Write-Log "taskbar name: $($_.Exception.Message)" }
   })
 } catch {}
-$ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','TabItem','TabChar','TabGear','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Q1','Q2','Q3','Body','Author','ShowWelcome','OnTop','SoundOn','CheckUpd','VerText','Live','UpdBar','UpdText','UpdNow','UpdLater') { $ui[$n] = $win.FindName($n) }
+$ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','GuideBar','GuideText','GuideAdd','GuideNo','TabItem','TabChar','TabGear','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Q1','Q2','Q3','Body','Author','ShowWelcome','OnTop','SoundOn','CheckUpd','VerText','Live','LiveChange','LiveBar','LiveDone','LiveRest','UpdBar','UpdText','UpdNow','UpdLater') { $ui[$n] = $win.FindName($n) }
 $ui.ShowWelcome.Add_Click({ Remove-Item -LiteralPath $welcomeFile -ErrorAction SilentlyContinue; Open-View { Show-Latest } })
 $ui.Author.Add_RequestNavigate({ param($s, $e) Start-Process 'https://github.com/Buffa0'; $e.Handled = $true })
 . (Join-Path $PSScriptRoot 'tema.ps1')
@@ -454,6 +496,34 @@ function Get-Guides {
     $all[$name] += @{ title = $title; order = $order; file = $f.FullName }
   }
   $all
+}
+# a browser names a second download "name (1).build"
+function Get-BuildTarget($path) { ([IO.Path]::GetFileNameWithoutExtension($path) -replace ' \(\d+\)$', '') + '.build' }
+function Get-GuideName($file) {
+  $base = [IO.Path]::GetFileNameWithoutExtension($file)
+  if ($base -match '^(.+?) (\d+) (.+)$') { $Matches[1] } elseif ($base -match '^(.+) - (.+)$') { $Matches[1] } else { $base }
+}
+# build files in Downloads that are not in the Build Planner folder yet, or are newer than the copy there
+function Find-NewBuilds($downloads, $planner, $declined) {
+  $seen = @{}
+  foreach ($f in @(Get-ChildItem -LiteralPath $downloads -Filter *.build -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)) {
+    $file = Get-BuildTarget $f.Name
+    if ($seen.ContainsKey($file)) { continue }
+    $seen[$file] = $true
+    $key = "$($f.Name)|$($f.LastWriteTimeUtc.Ticks)"
+    if ($declined -contains $key) { continue }
+    $old = Get-Item -LiteralPath (Join-Path $planner $file) -ErrorAction SilentlyContinue
+    if ($old -and ($f.LastWriteTime -le $old.LastWriteTime -or (Get-FileHash -LiteralPath $f.FullName).Hash -eq (Get-FileHash -LiteralPath $old.FullName).Hash)) { continue }
+    try { $j = [IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8).TrimStart([char]0xFEFF) | ConvertFrom-Json } catch { continue }
+    if (-not ($j.PSObject.Properties.Name -match '^(passives|skills|inventory_slots)$')) { continue }
+    @{ path = $f.FullName; file = $file; key = $key; update = [bool]$old }
+  }
+}
+# copies the files (the originals stay) and gives the name of the last guide
+function Add-BuildFiles($items, $planner) {
+  [void](New-Item -ItemType Directory -Force $planner)
+  foreach ($i in $items) { Copy-Item -LiteralPath $i.path -Destination (Join-Path $planner $i.file) -Force }
+  Get-GuideName @($items)[-1].file
 }
 function ConvertTo-Stat($t) {
   $t = $t -replace 'local_energy_shield_\+% \(local\)', '% energy shield' -replace 'local_energy_shield \(local\)', 'energy shield' -replace 'Pseudo ', '' -replace ' \(local\)', ''
@@ -688,6 +758,26 @@ function Add-AttackDps {
   if ($script:fullOpen) { $fold.IsExpanded = $true; $script:fullOpen = $false }
   [void]$ui.Body.Children.Add($fold)
 }
+# how much of the total Pain Offering gives: a bar with the part without it and the bonus
+function Add-OfferBar($box, $with, $without) {
+  $bonus = $with - $without
+  if ($without -le 0 -or [Math]::Round($bonus) -eq 0) {
+    $t = New-Text 'Pain Offering adds nothing right now' '#a2937a' 12; $t.TextAlignment = 'Center'; $t.Margin = '0,0,0,4'; [void]$box.Children.Add($t); return
+  }
+  $good = $bonus -gt 0
+  $g = New-Grid "$([Math]::Round([Math]::Min($with, $without)))*", '2', "$([Math]::Round([Math]::Abs($bonus)))*"
+  $g.Height = 9; $g.Margin = '24,4,24,0'
+  $base = New-Object Windows.Controls.Border -Property @{ Background = (Get-Brush '#8a7a5c'); CornerRadius = '5,0,0,5' }
+  $extra = New-Object Windows.Controls.Border -Property @{ Background = (Get-Brush $(if ($good) { '#e8872c' } else { '#7a3a33' })); CornerRadius = '0,5,5,0' }
+  if ($good) { $extra.Effect = New-Glow '#ff7a1c' 10 }
+  Add-Cell $g $base 0; Add-Cell $g $extra 2; [void]$box.Children.Add($g)
+  $d = New-Object Windows.Controls.DockPanel; $d.Margin = '24,5,24,4'
+  $sign = if ($good) { '+' } else { '-' }
+  $gain = New-Text ("$sign{0:N0} ($sign{1:N0} %) Pain Offering" -f [Math]::Abs($bonus), [Math]::Abs($bonus / $without * 100)) $(if ($good) { '#f0a055' } else { '#e8766b' }) 12 -Bold
+  [Windows.Controls.DockPanel]::SetDock($gain, 'Right'); [void]$d.Children.Add($gain)
+  [void]$d.Children.Add((New-Text ("{0:N0} without it" -f $without) '#b4a88e' 12))
+  [void]$box.Children.Add($d)
+}
 function Add-Dps {
   if (-not $script:isMinion) { Add-AttackDps; return }
   $script:spiritFold = $null
@@ -715,8 +805,8 @@ function Add-Dps {
   $big = New-Text ("{0:N0}" -f $(if ($takes) { $with } else { $without })) '#ffffff' 46 -Bold
   $big.TextAlignment = 'Center'; $big.Foreground = New-Linear 90 @('#fffdf4', 0.0, '#ffdd92', 0.6, '#c98a2c', 1.0); $big.Effect = New-Glow '#ff7a1c' 20
   [void]$top.Children.Add($big)
-  $u = New-Text $(if ($takes) { "with Pain Offering   $([char]0x25C6)   $('{0:N0}' -f $without) without" } else { 'all minions' }) '#a2937a' 12
-  $u.TextAlignment = 'Center'; $u.Margin = '0,0,0,4'; [void]$top.Children.Add($u)
+  if ($takes) { Add-OfferBar $top $with $without }
+  else { $u = New-Text 'all minions' '#a2937a' 12; $u.TextAlignment = 'Center'; $u.Margin = '0,0,0,4'; [void]$top.Children.Add($u) }
   $sorted = @($mine | Sort-Object { $(if ($takes) { $_.with } else { $_.without }) * $_.n } -Descending)
   $max = ($sorted | ForEach-Object { $(if ($takes) { $_.with } else { $_.without }) * $_.n } | Measure-Object -Maximum).Maximum
   foreach ($r in $sorted) {
@@ -823,7 +913,7 @@ function Show-Character {
     $v = New-Text $r[1] '#ffffff' 13 -Bold; $v.TextAlignment = 'Right'; Add-Cell $g $v 1
     [void]$stack.Children.Add((New-Object Windows.Controls.Border -Property @{ Child = $g; Background = (Get-Brush $(if ($n++ % 2) { '#00000000' } else { '#22d9bd80' })); CornerRadius = '4'; Padding = '8,5' }))
   }
-  if ($n) { [void]$sbox.Children.Add((New-Fold 'More stats' $stack)) }
+  if ($n) { [void]$sbox.Children.Add((New-Fold 'MORE STATS' $stack)) }
   $sf = New-Fold "STATS  level $($info.top[0][1])" $sbox; $sf.IsExpanded = $true
   [void]$ui.Body.Children.Add($sf)
   Add-Dps
@@ -1247,14 +1337,34 @@ function Sync-Core {
   $script:recent += , (Get-Date); $script:lastSync = Get-Date
   return "$($r[1]), level $($r[2])"
 }
-# one line that says what is going on: when everything was last updated, why, and when the next check comes
+function Format-Ago([TimeSpan]$span) {
+  if ($span.TotalSeconds -lt 60) { 'just now' } elseif ($span.TotalMinutes -lt 60) { "$([int][Math]::Floor($span.TotalMinutes)) min ago" } else { "$([int][Math]::Floor($span.TotalHours)) h ago" }
+}
+# "DPS up 8 %" for the status line; way is 1 for better, -1 for worse
+function Format-Change($name, $old, $new) {
+  if (-not $old -or -not $new) { return }
+  $way = [Math]::Sign([Math]::Round($new) - [Math]::Round($old))
+  if (-not $way) { return @{ text = "$name unchanged"; way = 0 } }
+  $p = [Math]::Abs(($new - $old) / $old * 100)
+  $n = if ($p -lt 0.5) { '<1' } else { '{0:N0}' -f $p }
+  @{ text = "$name $([char]$(if ($way -gt 0) { 0x25B2 } else { 0x25BC })) $n %"; way = $way }
+}
+function Show-Change($parts) {
+  $ui.LiveChange.Inlines.Clear()
+  foreach ($c in @($parts | Where-Object { $_ })) {
+    $run = New-Object Windows.Documents.Run "$($c.text)     "
+    $run.Foreground = Get-Brush $(if ($c.way -gt 0) { '#8fd48f' } elseif ($c.way -lt 0) { '#e8766b' } else { '#8a8070' })
+    [void]$ui.LiveChange.Inlines.Add($run)
+  }
+  $ui.LiveChange.Visibility = $(if ($ui.LiveChange.Inlines.Count) { 'Visible' } else { 'Collapsed' })
+}
+# one line with what changed, one with when, and a bar that fills until the next check
 function Update-Live {
   $now = Get-Date
   $grey = '#8a8070'
-  if (-not $script:profile) { $ui.Live.Text = ''; return }
-  $when = if ($script:liveAt) { "Updated $($script:liveAt.ToString('HH:mm:ss'))" } else { 'Not updated yet' }
-  $what = if ($script:liveWhat) { " $([char]0xB7) $($script:liveWhat)" } else { '' }
-  $color = $grey
+  if (-not $script:profile) { $ui.Live.Text = ''; Show-Change @(); $ui.LiveBar.Visibility = 'Collapsed'; return }
+  $when = if ($script:liveAt) { "Updated $(Format-Ago ($now - $script:liveAt))" } else { 'Not updated yet' }
+  $color = $grey; $done = $null
   if ($script:syncing) { $text = 'Updating...' }
   elseif (-not $script:playing) { $text = "Game not running $([char]0xB7) $when" }
   elseif (-not $ui.Auto.IsChecked) { $text = "Auto-update is off $([char]0xB7) $when"; $color = '#e8c46a' }
@@ -1262,14 +1372,22 @@ function Update-Live {
   elseif ($script:zoneAt) { $text = 'Area changed, updating...' }
   else {
     $left = [Math]::Max(0, [int](60 - ($now - $script:lastSync).TotalSeconds))
-    $text = "$when$what $([char]0xB7) next in $left s"
+    $text = "$when $([char]0xB7) next in $left s"
+    $done = [Math]::Max(0, [Math]::Min(60, 60 - $left))
   }
   $ui.Live.Text = $text; $ui.Live.Foreground = (Get-Brush $color)
-}# runs a sync with the status line showing "Updating", and reports what came of it
+  Show-Change $script:liveWhat
+  $ui.LiveBar.Visibility = $(if ($null -eq $done) { 'Collapsed' } else { 'Visible' })
+  if ($null -ne $done) {
+    $ui.LiveDone.Width = [Windows.GridLength]::new($done, 'Star'); $ui.LiveRest.Width = [Windows.GridLength]::new(60 - $done, 'Star')
+  }
+}
+# runs a sync with the status line showing "Updating", and reports what came of it
 function Invoke-LiveSync($why) {
   $script:liveWhy = $why; $script:syncing = $true; Update-Live
   $win.Dispatcher.Invoke([action]{}, [Windows.Threading.DispatcherPriority]::Render)
   $oldDps = $null; try { $oldDps = Get-TotalDps } catch {}
+  $oldEhp = $null; try { $oldEhp = [double][Lua]::Call('Ehp', '') } catch {}
   try {
     $who = Sync-Character
     Set-Alert ''
@@ -1278,20 +1396,17 @@ function Invoke-LiveSync($why) {
       Write-Log "sync ($why), changed: $who"
       Update-View -Force
       $newDps = $null; try { $newDps = Get-TotalDps } catch {}
-      $script:liveWhat = ''
-      if ($oldDps -and $newDps) {
-        if ([Math]::Round($oldDps) -ne [Math]::Round($newDps)) { $script:liveWhat = "DPS {0:N0} to {1:N0}" -f $oldDps, $newDps }
-        else { $script:liveWhat = 'DPS unchanged' }
-      }
+      $newEhp = $null; try { $newEhp = [double][Lua]::Call('Ehp', '') } catch {}
+      $script:liveWhat = @((Format-Change 'DPS' $oldDps $newDps), (Format-Change 'Def' $oldEhp $newEhp))
     } else {
-      $script:liveWhat = 'nothing changed'
+      $script:liveWhat = @(@{ text = 'DPS and Def unchanged'; way = 0 })
       $ui.SyncInfo.Text = ($ui.SyncInfo.Text -replace 'synced .*$', "synced $($script:liveAt.ToString('HH:mm:ss'))")
     }
     return $who
   } finally { $script:syncing = $false; Update-Live }
 }
 # automatic sync: on area change in the game and once a minute
-$script:liveAt = $null; $script:liveWhy = ''; $script:liveWhat = ''; $script:syncing = $false
+$script:liveAt = $null; $script:liveWhy = ''; $script:liveWhat = @(); $script:syncing = $false
 $script:charName = ''; $script:changed = $false; $script:recent = @(); $script:lastSync = [datetime]::MinValue
 $script:pauseUntil = [datetime]::MinValue; $script:zoneAt = $null; $script:logPath = $null; $script:logPos = 0; $script:gameCheck = [datetime]::MinValue; $script:playing = $false
 function Read-Level($text) {
@@ -1505,15 +1620,47 @@ $ui.AddGuide.Add_Click({
     $down = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads'
     if (Test-Path -LiteralPath $down) { $dlg.InitialDirectory = $down }
     if (-not $dlg.ShowDialog()) { return }
-    [void](New-Item -ItemType Directory -Force $planner)
-    $last = ''
-    foreach ($f in $dlg.FileNames) { Copy-Item -LiteralPath $f -Destination $planner -Force; $last = [IO.Path]::GetFileNameWithoutExtension($f) }
-    $name = if ($last -match '^(.+?) (\d+) (.+)$') { $Matches[1] } elseif ($last -match '^(.+) - (.+)$') { $Matches[1] } else { $last }
-    $script:loading = $true
-    try { Save-Value 'guide.txt' $name; Set-Guide $name; $script:browse = $null } finally { $script:loading = $false }
-    Write-Log "guide added: $name"
-    if ($script:view -eq 'gear') { Show-Gear } elseif ($script:view -eq 'item' -and -not $script:item -and $script:profile) { Show-Home }
+    Use-Guide (Add-BuildFiles @($dlg.FileNames | ForEach-Object { @{ path = $_; file = Get-BuildTarget $_ } }) $planner)
   }
+})
+function Use-Guide($name) {
+  $script:loading = $true
+  try { Save-Value 'guide.txt' $name; Set-Guide $name; $script:browse = $null } finally { $script:loading = $false }
+  Write-Log "guide added: $name"
+  if ($script:view -eq 'gear') { Show-Gear } elseif ($script:view -eq 'item' -and -not $script:item -and $script:profile) { Show-Home } elseif (-not $script:profile) { Show-Start }
+}
+# build files the user has downloaded (the program never downloads them itself) are offered in a bar
+$downloads = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads'
+$declinedFile = Join-Path $PSScriptRoot 'builds-nej.txt'
+$script:offered = @(); $script:nextScan = Get-Date
+function Show-BuildOffer($found) {
+  $script:offered = @($found)
+  if (-not $script:offered.Count) { $ui.GuideBar.Visibility = 'Collapsed'; return }
+  $names = @($script:offered | ForEach-Object { Get-GuideName $_.file } | Sort-Object -Unique) -join ', '
+  $count = if ($script:offered.Count -eq 1) { '1 file' } else { "$($script:offered.Count) files" }
+  $ui.GuideText.Text = if (@($script:offered | Where-Object { -not $_.update }).Count) {
+    "New build guide in your Downloads folder: $names ($count). Add it, so Exile Compass can show you what to get next?"
+  } else {
+    "A newer version of the guide $names is in your Downloads folder ($count). Replace the one you have?"
+  }
+  $ui.GuideBar.Visibility = 'Visible'
+}
+function Update-Downloads {
+  if ((Get-Date) -lt $script:nextScan) { return }
+  $script:nextScan = (Get-Date).AddSeconds(3)
+  $declined = @(if (Test-Path -LiteralPath $declinedFile) { Get-Content -LiteralPath $declinedFile -Encoding UTF8 })
+  Show-BuildOffer @(Find-NewBuilds $downloads $planner $declined)
+}
+$ui.GuideAdd.Add_Click({
+  Open-View {
+    $name = Add-BuildFiles $script:offered $planner
+    Show-BuildOffer @()
+    Use-Guide $name
+  }
+})
+$ui.GuideNo.Add_Click({
+  try { Add-Content -LiteralPath $declinedFile -Value @($script:offered | ForEach-Object { $_.key }) -Encoding UTF8 } catch {}
+  Show-BuildOffer @()
 })
 $ui.Act.Add_SelectionChanged({ if (-not $script:loading) { Save-Value 'akt.txt' $ui.Act.SelectedIndex } })
 foreach ($q in 'Q1', 'Q2', 'Q3') { $ui[$q].Add_Click({ Save-Value 'quests.txt' (-join @('Q1', 'Q2', 'Q3' | ForEach-Object { [int][bool]$ui[$_].IsChecked })) }) }
@@ -1721,7 +1868,7 @@ function Show-Start($problem) {
   [void]$stack.Children.Add((New-Step $true 'Path of Building is installed' ''))
   [void]$stack.Children.Add((New-Step $login 'Logged in to pathofexile.com' 'Open PoB2, go to Import/Export Build, log in and fetch the character list once.'))
   [void]$stack.Children.Add((New-Step $false 'Pick your character' 'Fetch the characters and click the one you play.'))
-  [void]$stack.Children.Add((New-Step ([bool]@((Get-Guides).Keys).Count) 'Guide (optional)' "Download the guide's .build file from Maxroll (section ""Build File Export"", beta) and put it in Documents\My Games\Path of Exile 2\BuildPlanner, or add it under Settings with ""Add file..."". Then you get the checklist."))
+  [void]$stack.Children.Add((New-Step ([bool]@((Get-Guides).Keys).Count) 'Guide (optional)' "Click ""Get guides (Maxroll)"" and download the guide's .build file (section ""Build File Export"", beta). Exile Compass notices the file in your Downloads folder and asks if you want to add it. Then you get the checklist."))
   $row = New-Object Windows.Controls.WrapPanel; $row.Margin = '0,12,0,0'
   foreach ($b in @(@('Open PoB2', { & $openPob }), @('Get guides (Maxroll)', { Start-Process 'https://maxroll.gg/poe2/build-guides' }), @('Check again', { Show-Start }), @('Fetch my characters', { try { Get-Chars; Show-Start } catch { Show-Start $_.Exception.GetBaseException().Message } }))) {
     $btn = New-Object Windows.Controls.Button -Property @{ Content = $b[0]; Margin = '0,0,8,6'; Padding = '10,4' }
@@ -1958,7 +2105,7 @@ Initialize-Profiles
 if ($TestItem) {
   [void](Update-Character)
   if ($Shot -and $TestItem -eq 'home') { while (Invoke-Warm) { } }
-  if ($TestItem -eq 'welcome') { $welcomeFile = Join-Path $env:TEMP 'gv-welcome-shot.txt'; Remove-Item -LiteralPath $welcomeFile -ErrorAction SilentlyContinue; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'start') { Show-Start; $text = 'ok' } elseif ($TestItem -eq 'alert') { Set-Alert 'Sync is not working, trying again in 5 minutes. The login has expired. Open PoB2 and fetch the character list once.'; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'noguide') { Import-Guide ''; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'attack') { $script:isMinion = $false; Show-Character; $text = 'ok' } elseif ($TestItem -eq 'home') { Show-Home; $text = 'ok' } elseif ($TestItem -eq 'char') { Show-Character; $text = (Invoke-Engine 'Character') } elseif ($TestItem -eq 'gear') { [void][Lua]::Call('PowerAll', '300'); Show-Gear;$text = (Invoke-Engine 'Advise' "$(Get-Step)`n1") } else {
+  if ($TestItem -eq 'welcome') { $welcomeFile = Join-Path $env:TEMP 'gv-welcome-shot.txt'; Remove-Item -LiteralPath $welcomeFile -ErrorAction SilentlyContinue; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'start') { Show-Start; $text = 'ok' } elseif ($TestItem -eq 'newguide') { Show-Home; Show-BuildOffer @(1..5 | ForEach-Object { @{ file = "Minion Army Spirit Walker $_ Late.build" } }); $text = 'ok' } elseif ($TestItem -eq 'alert') { Set-Alert 'Sync is not working, trying again in 5 minutes. The login has expired. Open PoB2 and fetch the character list once.'; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'noguide') { Import-Guide ''; Show-Home; $text = 'ok' } elseif ($TestItem -eq 'attack') { $script:isMinion = $false; Show-Character; $text = 'ok' } elseif ($TestItem -eq 'home') { Show-Home; $text = 'ok' } elseif ($TestItem -eq 'char') { Show-Character; $text = (Invoke-Engine 'Character') } elseif ($TestItem -eq 'gear') { [void][Lua]::Call('PowerAll', '300'); Show-Gear;$text = (Invoke-Engine 'Advise' "$(Get-Step)`n1") } else {
   $script:item = [IO.File]::ReadAllText($TestItem, [Text.Encoding]::UTF8)
   $text = (Invoke-Engine 'Compare' $script:item)
   Show-Result $text
@@ -1966,7 +2113,7 @@ if ($TestItem) {
   if ($Shot) {
     # test hooks for design review: GV_SHOT_HEIGHT = taller window, GV_SHOT_OPEN = open every fold
     if ($env:GV_SHOT_HEIGHT) { $win.Height = [double]$env:GV_SHOT_HEIGHT }
-    if ($env:GV_LIVE) { $script:playing = $true; $script:lastSync = (Get-Date).AddSeconds(-19); $script:liveWhy = 'area change'; $script:liveWhat = 'DPS 12 451 to 12 903'; Update-Live }
+    if ($env:GV_LIVE) { $script:playing = $true; $script:lastSync = (Get-Date).AddSeconds(-19); $script:liveWhy = 'area change'; $script:liveAt = (Get-Date).AddMinutes(-2); $script:liveWhat = @((Format-Change 'DPS' 100 108), (Format-Change 'Def' 100 97)); Update-Live }
     if ($env:GV_SHOT_OPEN) { function Open-All($o) { foreach ($c in [Windows.LogicalTreeHelper]::GetChildren($o)) { if ($c -is [Windows.Controls.Expander]) { $c.IsExpanded = $true }; if ($c -is [Windows.DependencyObject]) { Open-All $c } } }; Open-All $win }
     $win.Topmost = $false; $win.ShowActivated = $false; $win.Left = -3000; $win.Show(); $win.UpdateLayout()
     $root = $win.Content
@@ -2067,6 +2214,7 @@ $timer.Add_Tick({
   Invoke-AutoSync
   try { Update-Jobs } catch {}
   try { Update-Live } catch {}
+  try { Update-Downloads } catch { Write-Log "downloads: $($_.Exception.Message)" }
   Update-View
   if ($new) { try { $answer = (Invoke-Engine 'Compare' $script:item); Show-Result $answer; if ($ui.Toast.IsChecked) { Show-Toast $answer }; if ($ui.SoundOn.IsChecked -and (Get-Quick $answer).loud) { [System.Media.SystemSounds]::Exclamation.Play() }; Write-Log "showing item: $(($script:item -split "`n")[2].Trim())" } catch { Write-Log "error: $($_.Exception.Message)"; Show-Message "Something went wrong:`n$($_.Exception.Message)" } }
 })
