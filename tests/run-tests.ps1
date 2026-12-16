@@ -255,6 +255,11 @@ Assert-True 'A newer download of the same guide is offered as an update' ($upd.C
 Assert-True 'The update replaces the guide without a second copy' (@(Get-ChildItem $bp).Count -eq 1 -and (Get-Content "$bp\My Guide 1 Start.build" -Raw) -match '\[1\]')
 Assert-True 'Nothing is found without a Downloads folder' (@(Find-NewBuilds "$box\nothing" $bp @()).Count -eq 0)
 Remove-Item $box -Recurse -Force
+foreach ($fn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Get-ItemWhy', 'Get-BestSlot' }, $false)) { . ([scriptblock]::Create($fn.Extent.Text)) }
+Assert-True 'A weak slot is explained in full on the Now tab' ((Get-ItemWhy 'gives only 9 % survivability compared with an empty slot') -match '^Compared with an empty slot, what you wear there gives only 9 % survivability\. A better one helps\.$')
+$two = "SLOT`tRing 1`tThe Burrower`nVERDICT`tmixed`t0`t1`t0`nSLOT`tRing 2`tDusk Spiral`nVERDICT`tsame`t0`t0`t0"
+Assert-True 'Two rings: the closest one is named' ((Get-BestSlot $two) -match '^Closest to worth it: Ring 1, in place of The Burrower')
+Assert-True 'One slot gives no pick line' ($null -eq (Get-BestSlot "SLOT`tHelmet`tX`nVERDICT`ttake`t5`t5`t0"))
 
 # ---- Task 13: status line and Pain Offering bar ----
 foreach ($fn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Format-Ago', 'Format-Change' }, $false)) { . ([scriptblock]::Create($fn.Extent.Text)) }

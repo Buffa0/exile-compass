@@ -845,7 +845,7 @@ function Advise(args)
         local extra, listed = {}, {}
         for _, sup in ipairs(support) do listed[supportBase(sup)] = true end
         for i = 2, #g.names do if not listed[supportBase(g.names[i])] then extra[#extra + 1] = g.names[i] end end
-        add("todo", "Skills", label .. ": add " .. table.concat(parts, ", ") .. (#extra > 0 and (#g.names - 1 >= #support)
+        add("todo", "Skills", label .. ": add " .. table.concat(parts, ", ") .. (#extra > 0 and (#g.names - 1 + #missing > #support)
           and (" in place of " .. table.concat(extra, ", ") .. ", which the guide does not use")
           or (" (the guide has " .. #support .. " supports, you have " .. (#g.names - 1) .. ")")))
       else add("ok", "Skills", label) end
@@ -1344,7 +1344,7 @@ function NextUp(step)
       if ehp >= 1 then gives[#gives + 1] = math.floor(ehp + 0.5) .. " % survivability" end
       if dmg >= 1 then gives[#gives + 1] = math.floor(dmg + 0.5) .. " % damage" end
       if move >= 1 then gives[#gives + 1] = math.floor(move + 0.5) .. " % movement speed" end
-      why[1] = #gives > 0 and ("the one you wear gives you " .. table.concat(gives, ", ")) or "the one you wear gives you almost nothing"
+      why[1] = #gives > 0 and ("gives only " .. table.concat(gives, ", ") .. " compared with an empty slot") or "gives almost nothing compared with an empty slot"
       score = math.max(0, 5 - value)
       local need = it.requirements and it.requirements.level or 0
       local data1 = it.weaponData and it.weaponData[1]

@@ -282,7 +282,7 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
               <CheckBox x:Name="CheckUpd" IsChecked="True" Margin="0,0,0,8" ToolTip="Asks github.com once a day if there is a new version. Nothing is installed until you click Update now.">Check for new versions</CheckBox>
               <CheckBox x:Name="Hide" IsChecked="True" Margin="0,0,0,8">Hide the comparison after 90 seconds</CheckBox>
               <CheckBox x:Name="Toast" IsChecked="True" Margin="0,0,0,8">Quick verdict when you press Ctrl+C</CheckBox>
-              <TextBlock Text="Quick verdict position" Margin="0,0,0,4"/>
+              <TextBlock Text="Quick verdict position" Foreground="#a09684" Margin="0,0,0,4"/>
               <ComboBox x:Name="ToastPos" Margin="0,0,0,8"/>
               <TextBlock Text="Act you are in (sets the resistance penalty):" Foreground="#a09684" Margin="0,0,0,4"/>
               <ComboBox x:Name="Act" Width="120" HorizontalAlignment="Left"/>
@@ -1159,6 +1159,20 @@ function New-CheckBoxList($item) {
   New-Box $stack
 }
 
+# with two slots to choose from (rings): which one the item is better in, from the engine's verdict lines
+function Get-BestSlot($text) {
+  $rank = @{ take = 3; same = 2; mixed = 1; keep = 0 }; $slots = @(); $cur = $null
+  foreach ($line in ($text -split "`n")) {
+    $f = $line -split "`t"
+    if ($f[0] -eq 'SLOT') { $cur = @{ slot = $f[1]; worn = $f[2] }; $slots += , $cur }
+    elseif ($f[0] -eq 'VERDICT' -and $cur) { $cur.v = $f[1]; $cur.score = [double]$f[2] + [double]$f[3] }
+  }
+  if ($slots.Count -lt 2) { return }
+  $best = $slots | Sort-Object { $rank[$_.v] * 1000 + $_.score } -Descending | Select-Object -First 1
+  if ($rank[$best.v] -ge 2 -and $best.v -eq 'take') { "Best swap: $($best.slot), in place of $($best.worn)." }
+  elseif ($best.v -eq 'mixed') { "Closest to worth it: $($best.slot), in place of $($best.worn). It has a cost, so read the red line." }
+  else { 'Neither slot is clearly better with this item.' }
+}
 function Show-Result($text) {
   Set-Tab 'item'
   $ui.Body.Children.Clear()
@@ -1175,6 +1189,8 @@ function Show-Result($text) {
       'NEW' { $n = New-Text $f[1] '#e8e0d0' 17 -Bold; $n.Margin = '0,0,0,8'; [void]$ui.Body.Children.Add($n)
         $list = New-CheckBoxList $script:item
         if ($list) { [void]$ui.Body.Children.Add($list) }
+        $pick = Get-BestSlot $text
+        if ($pick) { [void]$ui.Body.Children.Add((New-Box (New-Text $pick '#e8e0d0' 13 -Bold) '#27210f' '#d8b26a')) }
         $url = Get-PriceUrl $script:item
         if ($url) {
           $b = New-Object Windows.Controls.Button -Property @{ Content = 'Check the price on trade'; Tag = $url; FontSize = 11; Padding = '8,3'; HorizontalAlignment = 'Left'; Margin = '0,0,0,8'; ToolTip = 'Searches for similar items on pathofexile.com' }
@@ -1182,7 +1198,7 @@ function Show-Result($text) {
           [void]$ui.Body.Children.Add($b)
         }
       }
-      'WARN' { [void]$ui.Body.Children.Add((New-Box (New-Text $f[1] '#f0b4ad' 13) '#2a1815' '#7a3a33')) }
+      'WARN' { $w = New-Box (New-Text $f[1] '#f0b4ad' 13) '#2a1815' '#7a3a33'; $w.Margin = '0,6,0,10'; [void]$ui.Body.Children.Add($w) }
       'SLOT' {
         . $flush; $dps = @(); $stats = @()
         [void]$ui.Body.Children.Add((New-Text "$($f[1]): compared with $($f[2])" '#a09684' 12))
@@ -1856,6 +1872,11 @@ function Get-PriceUrl($item) {
   ConvertTo-TradeLink ((Get-Content $leagueFile -TotalCount 1 -Encoding UTF8).Trim()) $query
 }
 
+# the engine's short reason for a weak slot, said in full for the Now tab
+function Get-ItemWhy($why) {
+  if ($why -match '^gives (.+) compared with an empty slot$') { "Compared with an empty slot, what you wear there gives $($Matches[1]). A better one helps." }
+  elseif ($why -match 'empty') { 'You have nothing in this slot.' } else { $why }
+}
 function Add-NextUp($step) {
   $rows = @((Invoke-Engine 'NextUp' (Get-EngineStep)) -split "`n" | Where-Object { $_.StartsWith('NEXT') })
   if (-not $rows.Count) { [void]$ui.Body.Children.Add((New-Box (New-Text 'No item stands out as weak right now.' '#c9c0ad' 13))); return }
@@ -2074,7 +2095,7 @@ function Update-Home($box) {
   $next = @(); if ($hasGuide) { $next = @((Invoke-Engine 'NextUp' (Get-EngineStep)) -split "`n" | Where-Object { $_.StartsWith('NEXT') }) }
   if ($next.Count) {
     $f = $next[0] -split "`t"; $slot = ([string]$names[$f[1]]).ToLower()
-    $why = if ($f[2] -match '^now gives (.+)$') { "Your current $slot adds only $($Matches[1]) compared with wearing nothing there. A better one helps." } elseif ($f[2] -match 'empty') { "You have nothing in this slot." } else { $f[2] }
+    $why = Get-ItemWhy $f[2]
     $todo += , @('ITEM', "Replace your $slot", $why)
   }
   foreach ($r in $rows) { if ($r[3] -ne 'warn') { $todo += , $r } }
