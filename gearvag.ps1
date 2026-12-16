@@ -17,6 +17,11 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Diagnostics;
+using System.Collections.Concurrent;
+// an engine call that runs on its own thread, so the window keeps answering
+public class LuaJob { public volatile bool Done; public string Result; public string Error; public string Fn; public string Arg; public int Gen; }
 public static class Lua {
   const CallingConvention C = CallingConvention.Cdecl;
   [DllImport("lua51.dll", CallingConvention=C)] static extern IntPtr luaL_newstate();
@@ -28,6 +33,10 @@ public static class Lua {
   [DllImport("lua51.dll", CallingConvention=C)] static extern void lua_pushlstring(IntPtr L, byte[] s, IntPtr n);
   [DllImport("lua51.dll", CallingConvention=C)] static extern void lua_settop(IntPtr L, int i);
   static IntPtr S;
+  // one call at a time: the engine has a single state
+  static readonly object Gate = new object();
+  // calls that took long, for the GV_PERF log
+  public static readonly ConcurrentQueue<string> Slow = new ConcurrentQueue<string>();
   static string Pop(int rc) {
     IntPtr n; IntPtr p = lua_tolstring(S, -1, out n);
     string s = "";
@@ -44,10 +53,32 @@ public static class Lua {
     return Pop(rc);
   }
   public static string Call(string fn, string arg) {
-    lua_getfield(S, -10002, fn);
-    byte[] b = Encoding.UTF8.GetBytes(arg);
-    lua_pushlstring(S, b, (IntPtr)b.Length);
-    return Pop(lua_pcall(S, 1, 1, 0));
+    Stopwatch w = Stopwatch.StartNew();
+    lock (Gate) {
+      long waited = w.ElapsedMilliseconds;
+      try {
+        lua_getfield(S, -10002, fn);
+        byte[] b = Encoding.UTF8.GetBytes(arg);
+        lua_pushlstring(S, b, (IntPtr)b.Length);
+        return Pop(lua_pcall(S, 1, 1, 0));
+      } finally {
+        if (w.ElapsedMilliseconds >= 200) Slow.Enqueue(fn + " " + w.ElapsedMilliseconds + " ms, waited " + waited + " ms" + (Thread.CurrentThread.IsBackground ? " (background)" : ""));
+      }
+    }
+  }
+  // false instead of waiting when a background call has the engine
+  public static bool TryCall(string fn, string arg, out string answer) {
+    answer = null;
+    if (!Monitor.TryEnter(Gate)) return false;
+    try { answer = Call(fn, arg); } finally { Monitor.Exit(Gate); }
+    return true;
+  }
+  // starts a call on a thread with a large stack (PoB's calculations go deep); poll Done
+  public static LuaJob Begin(string fn, string arg, int gen) {
+    LuaJob j = new LuaJob(); j.Fn = fn; j.Arg = arg; j.Gen = gen;
+    Thread t = new Thread(() => { try { j.Result = Call(fn, arg); } catch (Exception e) { j.Error = e.Message; } j.Done = true; }, 16 * 1024 * 1024);
+    t.IsBackground = true; t.Start();
+    return j;
   }
 }
 '@
@@ -351,30 +382,34 @@ function Invoke-Engine($name, $arg = '') {
   if (-not $script:cache.ContainsKey($key)) { $script:cache[$key] = [Lua]::Call($name, [string]$arg) }
   $script:cache[$key]
 }
-# precomputes the heavy parts, one step at a time, so the tabs open instantly. True = did one part, there may be more
-function Invoke-Warm {
+# the next heavy part that is not worked out yet, or nothing
+function Get-WarmJob {
   $jobs = @(, @('Character', ''))
   if ($script:isMinion) { $jobs += , @('Minions', '') }
   $file = [string]$script:files[(Get-Step)]
   if ($file) { $jobs += , @('MissedSteps', $file) }
   $jobs += , @('NextUp', [string](Get-EngineStep))
-  foreach ($job in $jobs) {
-    if ($script:cache.ContainsKey("$($job[0])`n$($job[1])")) { continue }
-    $answer = Invoke-Engine $job[0] $job[1]
-    if ($job[0] -eq 'Minions') { [void](Get-TotalDps) }   # tells the engine how many skeletons you have, before anything is measured
-    if ($job[0] -eq 'MissedSteps' -and $answer) { Update-HomeLater }
-    return $true
-  }
+  foreach ($job in $jobs) { if (-not $script:cache.ContainsKey("$($job[0])`n$($job[1])")) { return , $job } }
   # the guide's gem advice, one skill at a time
   for ($k = 1; $file -and $k -le 30; $k++) {
     $arg = "$file`n`n$k"
     if ($script:cache.ContainsKey("AdviceCheck`n$arg")) { if ($script:cache["AdviceCheck`n$arg"] -eq 'END') { break }; continue }
-    $answer = Invoke-Engine 'AdviceCheck' $arg
-    if ($answer -eq 'END') { break }
-    if (Test-Lowers ($answer -split "`t")) { Update-HomeLater }
-    return $true
+    return , @('AdviceCheck', $arg)
   }
-  $false
+}
+# a part is worked out: keep it and redraw what depends on it
+function Complete-Warm($name, $arg, $answer) {
+  $script:cache["$name`n$arg"] = $answer
+  if ($name -eq 'Minions') { [void](Get-TotalDps) }   # tells the engine how many skeletons you have, before anything is measured
+  if ($name -eq 'MissedSteps' -and $answer) { Update-HomeLater }
+  if ($name -eq 'AdviceCheck' -and $answer -ne 'END' -and (Test-Lowers ($answer -split "`t"))) { Update-HomeLater }
+}
+# precomputes the heavy parts, one step at a time, so the tabs open instantly. True = did one part, there may be more
+function Invoke-Warm {
+  $job = Get-WarmJob
+  if (-not $job) { return $false }
+  Complete-Warm $job[0] $job[1] ([Lua]::Call($job[0], [string]$job[1]))
+  $true
 }
 # something new is worked out: redraw Now if it is the one showing
 function Update-HomeLater { if ($script:homeBox -and $script:view -eq 'item' -and -not $script:item) { Update-Home $script:homeBox } }
@@ -397,27 +432,48 @@ function Get-Advice($step) {
     "ADVICE`twarn`tSkills`t$($low[1]): $keep (the guide has this, but right now it would lower your total DPS from $('{0:N0}' -f [int]$low[4]) to $('{0:N0}' -f [int]$low[5]))"
   }
 }
+# the heavy parts run on their own thread; these timers only start them and pick up the answers.
+# gen goes up when the character or the counts change, so an answer for the old one is thrown away
+$script:gen = 0; $script:warmJob = $null; $script:powerJob = $null
 $script:warm = New-Object Windows.Threading.DispatcherTimer
-$script:warm.Interval = [TimeSpan]::FromMilliseconds(1500)
+$script:warm.Interval = [TimeSpan]::FromMilliseconds(250)
 $script:warm.Add_Tick({
   try {
     if (-not $script:loaded) { return }
-    if (Invoke-Warm) { return }
-    $script:warm.Stop()
+    $j = $script:warmJob
+    if ($j) {
+      if (-not $j.Done) { return }
+      $script:warmJob = $null
+      if ($j.Gen -eq $script:gen) {
+        if ($j.Error) { throw $j.Error }
+        Complete-Warm $j.Fn $j.Arg $j.Result
+      }
+    }
+    $next = Get-WarmJob
+    if ($next) { $script:warmJob = [Lua]::Begin($next[0], [string]$next[1], $script:gen) } else { $script:warm.Stop() }
   } catch { $script:warm.Stop(); Write-Log "precompute: $($_.Exception.Message)" }
 })
 # next passives are computed in the background, one slice at a time, until something changes
 $script:passBox = $null; $script:homeBox = $null
 $script:isMinion = $true   # set on every load: the Spirit and minion boxes are only shown for minion builds
 $script:power = New-Object Windows.Threading.DispatcherTimer
-$script:power.Interval = [TimeSpan]::FromMilliseconds(300)
+$script:power.Interval = [TimeSpan]::FromMilliseconds(250)
 $script:power.Add_Tick({
   try {
     if (-not $script:loaded) { return }
-    if ([Lua]::Call('PowerStep', '') -eq '0') { $script:power.Stop(); if ($script:passBox) { Update-Passives $script:passBox }; Update-HomeLater }
+    $j = $script:powerJob
+    if ($j) {
+      if (-not $j.Done) { return }
+      $script:powerJob = $null
+      if ($j.Gen -eq $script:gen) {
+        if ($j.Error) { throw $j.Error }
+        if ($j.Result -eq '0') { $script:power.Stop(); if ($script:passBox) { Update-Passives $script:passBox }; Update-HomeLater; return }
+      }
+    }
+    $script:powerJob = [Lua]::Begin('PowerStep', '', $script:gen)
   } catch { $script:power.Stop(); Write-Log "passives: $($_.Exception.Message)" }
 })
-function Clear-Cache { $script:cache = @{}; $script:warm.Stop(); $script:warm.Start(); $script:power.Stop(); $script:power.Start() }
+function Clear-Cache { $script:gen++; $script:warmJob = $null; $script:powerJob = $null; $script:cache = @{}; $script:warm.Stop(); $script:warm.Start(); $script:power.Stop(); $script:power.Start() }
 function Get-Brush($c) { [Windows.Media.BrushConverter]::new().ConvertFromString($c) }
 function New-Text($text, $color = '#e8e0d0', $size = 14, [switch]$Bold) {
   $t = New-Object Windows.Controls.TextBlock -Property @{ Text = $text; Foreground = (Get-Brush $color); FontSize = $size; TextWrapping = 'Wrap' }
@@ -1408,7 +1464,7 @@ function Invoke-LiveSync($why) {
 # automatic sync: on area change in the game and once a minute
 $script:liveAt = $null; $script:liveWhy = ''; $script:liveWhat = @(); $script:syncing = $false
 $script:charName = ''; $script:changed = $false; $script:recent = @(); $script:lastSync = [datetime]::MinValue
-$script:pauseUntil = [datetime]::MinValue; $script:zoneAt = $null; $script:logPath = $null; $script:logPos = 0; $script:gameCheck = [datetime]::MinValue; $script:playing = $false
+$script:actLog = ''; $script:pauseUntil = [datetime]::MinValue; $script:zoneAt = $null; $script:logPath = $null; $script:logPos = 0; $script:gameCheck = [datetime]::MinValue; $script:playing = $false
 function Read-Level($text) {
   $f = Get-NewestBuild
   if (-not $f) { return }
@@ -1417,8 +1473,12 @@ function Read-Level($text) {
   }
 }
 function Read-Act($text) {
+  # the engine may be busy in the background: keep the lines for the next tick instead of making the window wait
+  $script:actLog += $text; $i = $null
+  if (-not [Lua]::TryCall('ActFromLog', $script:actLog, [ref]$i)) { return }
+  $script:actLog = ''
   # the act only increases: the penalty follows how far the character has come, and a new character starts over on its own profile
-  $i = "$([Lua]::Call('ActFromLog', [string]$text))"
+  $i = "$i"
   if ($i -ne '' -and [int]$i -gt $ui.Act.SelectedIndex) { $ui.Act.SelectedIndex = [int]$i }
 }
 # a new ascendancy shows up directly in the log, before the next sync
@@ -1508,6 +1568,7 @@ function Send-Counts {
   $text = @($all.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join "`n"
   if ($text -ceq $script:sentCounts) { return }
   $script:sentCounts = $text
+  $script:gen++; $script:warmJob = $null
   [void][Lua]::Call('SetCounts', $text)
   # only these answers depend on the count
   foreach ($k in @($script:cache.Keys)) { if ($k -match '^(Compare|NextUp|MissedSteps|AdviceCheck)') { $script:cache.Remove($k) } }
@@ -2219,5 +2280,17 @@ $timer.Add_Tick({
   if ($new) { try { $answer = (Invoke-Engine 'Compare' $script:item); Show-Result $answer; if ($ui.Toast.IsChecked) { Show-Toast $answer }; if ($ui.SoundOn.IsChecked -and (Get-Quick $answer).loud) { [System.Media.SystemSounds]::Exclamation.Play() }; Write-Log "showing item: $(($script:item -split "`n")[2].Trim())" } catch { Write-Log "error: $($_.Exception.Message)"; Show-Message "Something went wrong:`n$($_.Exception.Message)" } }
 })
 $win.Add_Loaded({ $timer.Start() })
+# GV_PERF=1: writes slow engine calls and every time the window stopped answering to gearvag.log
+if ($env:GV_PERF) {
+  $script:beat = [Diagnostics.Stopwatch]::StartNew()
+  $perf = New-Object Windows.Threading.DispatcherTimer
+  $perf.Interval = [TimeSpan]::FromMilliseconds(100)
+  $perf.Add_Tick({
+    $gap = $script:beat.ElapsedMilliseconds; $script:beat.Restart()
+    if ($gap -ge 400) { Write-Log "perf: window did not answer for $gap ms" }
+    $m = $null; while ([Lua]::Slow.TryDequeue([ref]$m)) { Write-Log "perf: $m" }
+  })
+  $perf.Start()
+}
 [void]$win.ShowDialog()
 $timer.Stop()
