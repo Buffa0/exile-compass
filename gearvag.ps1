@@ -217,7 +217,7 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <TextBlock x:Name="Title" FontFamily="Palatino Linotype, Georgia" FontSize="25" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
             <TextBlock x:Name="Sub" FontFamily="Palatino Linotype, Georgia" FontSize="12" Foreground="#b4a586" TextTrimming="CharacterEllipsis"/>
             <TextBlock x:Name="LiveChange" FontSize="12" FontWeight="Bold" Margin="0,4,0,0" Visibility="Collapsed"/>
-            <TextBlock x:Name="Live" FontSize="11" Foreground="#8a8070" TextWrapping="Wrap" Margin="0,3,0,0"/>
+            <TextBlock x:Name="Live" FontSize="11" Foreground="#a09684" TextWrapping="Wrap" Margin="0,3,0,0"/>
             <Grid x:Name="LiveBar" Height="2" Margin="0,4,0,0" Visibility="Collapsed">
               <Grid.ColumnDefinitions><ColumnDefinition x:Name="LiveDone" Width="0*"/><ColumnDefinition x:Name="LiveRest" Width="60*"/></Grid.ColumnDefinitions>
               <Border Background="#d8b26a"/><Border Grid.Column="1" Background="#2a241a"/>
@@ -276,21 +276,25 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
             <CheckBox x:Name="Follow" IsChecked="True" Margin="0,0,0,8">Switch profile to the character I play</CheckBox>
             <CheckBox x:Name="Auto" IsChecked="True" Margin="0,0,0,8">Sync automatically</CheckBox>
             <CheckBox x:Name="OnTop" IsChecked="True" Margin="0,0,0,8">Keep this window on top of the game</CheckBox>
-            <CheckBox x:Name="SoundOn" IsChecked="True" Margin="0,0,0,8">Play a sound when an item is worth a look</CheckBox>
-            <CheckBox x:Name="CheckUpd" IsChecked="True" Margin="0,0,0,8" ToolTip="Asks github.com once a day if there is a new version. Nothing is installed until you click Update now.">Check for new versions</CheckBox>
-            <CheckBox x:Name="Hide" IsChecked="True" Margin="0,0,0,8">Hide the comparison after 90 seconds</CheckBox>
-            <CheckBox x:Name="Toast" IsChecked="True" Margin="0,0,0,8">Quick verdict when you press Ctrl+C</CheckBox>
-            <TextBlock Text="Quick verdict position" Margin="0,0,0,4"/>
-            <ComboBox x:Name="ToastPos" Margin="0,0,0,8"/>
-            <TextBlock Text="Act you are in (sets the resistance penalty):" Foreground="#a09684" Margin="0,0,0,4"/>
-            <ComboBox x:Name="Act" Width="120" HorizontalAlignment="Left"/>
-            <TextBlock Text="Guide step:" Foreground="#a09684" Margin="0,8,0,4"/>
-            <ComboBox x:Name="Step" Width="180" HorizontalAlignment="Left"/>
-            <TextBlock Text="Spirit bosses defeated:" Foreground="#a09684" Margin="0,8,0,4"/>
-            <WrapPanel><CheckBox x:Name="Q1" IsChecked="True">King in the Mists</CheckBox><CheckBox x:Name="Q2">Ignagduk (act 3)</CheckBox><CheckBox x:Name="Q3">Lythara</CheckBox></WrapPanel>
-            <TextBlock x:Name="VerText" Foreground="#6d6455" FontSize="11" Margin="0,10,0,0"/>
-            <Button x:Name="ShowWelcome" Padding="10,3" HorizontalAlignment="Left" Margin="0,10,0,0">Show welcome again</Button>
-            <TextBlock Foreground="#6d6455" FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0">Unofficial, not affiliated with Grinding Gear Games. Numbers by Path of Building Community.</TextBlock>
+            <Expander Header="MORE SETTINGS" Margin="0,4,0,0">
+              <StackPanel Margin="0,8,0,0">
+              <CheckBox x:Name="SoundOn" IsChecked="True" Margin="0,0,0,8">Play a sound when an item is worth a look</CheckBox>
+              <CheckBox x:Name="CheckUpd" IsChecked="True" Margin="0,0,0,8" ToolTip="Asks github.com once a day if there is a new version. Nothing is installed until you click Update now.">Check for new versions</CheckBox>
+              <CheckBox x:Name="Hide" IsChecked="True" Margin="0,0,0,8">Hide the comparison after 90 seconds</CheckBox>
+              <CheckBox x:Name="Toast" IsChecked="True" Margin="0,0,0,8">Quick verdict when you press Ctrl+C</CheckBox>
+              <TextBlock Text="Quick verdict position" Margin="0,0,0,4"/>
+              <ComboBox x:Name="ToastPos" Margin="0,0,0,8"/>
+              <TextBlock Text="Act you are in (sets the resistance penalty):" Foreground="#a09684" Margin="0,0,0,4"/>
+              <ComboBox x:Name="Act" Width="120" HorizontalAlignment="Left"/>
+              <TextBlock Text="Guide step:" Foreground="#a09684" Margin="0,8,0,4"/>
+              <ComboBox x:Name="Step" Width="180" HorizontalAlignment="Left"/>
+              <TextBlock Text="Spirit bosses defeated:" Foreground="#a09684" Margin="0,8,0,4"/>
+              <WrapPanel><CheckBox x:Name="Q1" IsChecked="True">King in the Mists</CheckBox><CheckBox x:Name="Q2">Ignagduk (act 3)</CheckBox><CheckBox x:Name="Q3">Lythara</CheckBox></WrapPanel>
+              <TextBlock x:Name="VerText" Foreground="#a09684" FontSize="11" Margin="0,10,0,0"/>
+              <Button x:Name="ShowWelcome" Padding="10,3" HorizontalAlignment="Left" Margin="0,10,0,0">Show welcome again</Button>
+              <TextBlock Foreground="#a09684" FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0">Unofficial, not affiliated with Grinding Gear Games. Numbers by Path of Building Community.</TextBlock>
+              </StackPanel>
+            </Expander>
           </StackPanel>
         </Expander>
       </StackPanel>
@@ -300,7 +304,7 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
       <Button x:Name="TabChar" Style="{StaticResource Tab}">Character</Button>
       <Button x:Name="TabGear" Style="{StaticResource Tab}">Gear</Button>
     </UniformGrid>
-    <TextBlock DockPanel.Dock="Bottom" HorizontalAlignment="Center" FontSize="11" Foreground="#8a8070" Margin="0,2,0,0">Exile Compass, a Path of Exile 2 helper by <Hyperlink x:Name="Author" NavigateUri="https://github.com/Buffa0" Foreground="#d8b26a">Buffa0</Hyperlink></TextBlock>
+    <TextBlock DockPanel.Dock="Bottom" HorizontalAlignment="Center" FontSize="11" Foreground="#a09684" Margin="0,2,0,0">Exile Compass, a Path of Exile 2 helper by <Hyperlink x:Name="Author" NavigateUri="https://github.com/Buffa0" Foreground="#d8b26a">Buffa0</Hyperlink></TextBlock>
     <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,4"><StackPanel x:Name="Body" Margin="4,4,8,4"/></ScrollViewer>
   </DockPanel>
   </Grid>
@@ -500,7 +504,7 @@ function New-Grid([string[]]$widths) {
 function New-Head($title, $sub) {
   $p = New-Object Windows.Controls.StackPanel
   [void]$p.Children.Add((New-Text $title '#d8b26a' 12 -Bold))
-  if ($sub) { $t = New-Text $sub '#8a8070' 11; $t.Margin = '0,1,0,4'; $t.TextWrapping = 'Wrap'; [void]$p.Children.Add($t) }
+  if ($sub) { $t = New-Text $sub '#a09684' 11; $t.Margin = '0,1,0,4'; $t.TextWrapping = 'Wrap'; [void]$p.Children.Add($t) }
   $p
 }
 function Add-Cell($grid, $el, $col, $row = 0) { [Windows.Controls.Grid]::SetColumn($el, $col); [Windows.Controls.Grid]::SetRow($el, $row); [void]$grid.Children.Add($el) }
@@ -516,18 +520,18 @@ function New-Row($cells, $back) {
 }
 function New-Table($title, $rows) {
   $stack = New-Object Windows.Controls.StackPanel
-  $head = @((New-Text $title '#d8b26a' 12 -Bold)) + @('NOW', 'NEW', 'CHANGE' | ForEach-Object { New-Text $_ '#8a8070' 10 -Bold })
+  $head = @((New-Text $title '#d8b26a' 12 -Bold)) + @('NOW', 'NEW', 'CHANGE' | ForEach-Object { New-Text $_ '#a09684' 10 -Bold })
   [void]$stack.Children.Add((New-Row $head '#00000000'))
   $n = 0
   foreach ($r in $rows) {
     $name = New-Text ($r[0] -replace ' \((DPS|DMG)\)$', '') '#e8e0d0' 14
     if ($r[0] -match '\((DPS|DMG)\)$') {
       $unit = New-Object Windows.Documents.Run "  $($Matches[1])"
-      $unit.Foreground = Get-Brush '#8a8070'; $unit.FontSize = 10
+      $unit.Foreground = Get-Brush '#a09684'; $unit.FontSize = 10
       $name.Inlines.Add($unit)
     }
     $same = [Math]::Abs($r[4]) -lt 0.05
-    $delta = New-Text $(if ($same) { [string][char]0x2013 } else { $r[3] }) $(if ($same) { '#6d6455' } else { Get-Tone $r[4] }) 14 -Bold
+    $delta = New-Text $(if ($same) { [string][char]0x2013 } else { $r[3] }) $(if ($same) { '#a09684' } else { Get-Tone $r[4] }) 14 -Bold
     $cells = @($name, (New-Text $r[1] '#a09684' 14), (New-Text $r[2] '#ffffff' 14 -Bold), $delta)
     if ($r.Count -gt 5) { $cells += New-Text $r[5] (Get-Tone $r[4]) 12 }
     [void]$stack.Children.Add((New-Row $cells $(if ($n++ % 2) { '#00000000' } else { '#22d9bd80' })))
@@ -637,11 +641,11 @@ function Set-Tab($view) {
   }
 }
 
-function New-Tile($label, $value, $color, $sub) {
+function New-Tile($label, $value, $color, $sub, $subColor = '#a09684') {
   $s = New-Object Windows.Controls.StackPanel
   $l = New-Text $label.ToUpper() '#a09684' 10 -Bold; $l.TextAlignment = 'Center'; [void]$s.Children.Add($l)
   $v = New-Text "$value" $color 22 -Bold; $v.TextAlignment = 'Center'; $v.Effect = New-Glow "$color" 9; [void]$s.Children.Add($v)
-  if ($sub) { $t = New-Text $sub '#6d6455' 11; $t.TextAlignment = 'Center'; [void]$s.Children.Add($t) }
+  if ($sub) { $t = New-Text $sub $subColor 11; $t.TextAlignment = 'Center'; [void]$s.Children.Add($t) }
   $b = New-Box $s; $b.Margin = '3'; $b.Padding = '4,6'; $b
 }
 function New-TileRow($tiles) {
@@ -672,7 +676,7 @@ function Reset-Counts($names) {
 }
 
 function New-Fold($header, $content) {
-  New-Object Windows.Controls.Expander -Property @{ Header = $header; Content = $content; Foreground = (Get-Brush '#d9bd80'); Margin = '0,4,0,4' }
+  New-Object Windows.Controls.Expander -Property @{ Header = "$header".ToUpper(); Content = $content; Foreground = (Get-Brush '#d9bd80'); Margin = '0,4,0,4' }
 }
 function Add-Head($text) { $t = New-Text "$([char]0x25C6)  $text  $([char]0x25C6)" '#c9a862' 12 -Bold; $t.TextAlignment = 'Center'; $t.Margin = '0,8,0,6'; [void]$ui.Body.Children.Add($t) }
 
@@ -728,7 +732,7 @@ function Add-Spirit($rows, $mine, $spirit, $used) {
     foreach ($tip in $tips) { [void]$stack.Children.Add((New-Text $tip '#e8c46a' 13)) }
   }
   $hand = @($mine | Where-Object { $_.skeleton -and $script:counts.ContainsKey($_.name) })
-  $n = New-Text $(if ($hand.Count) { 'You set the skeleton count yourself.' } else { 'The skeleton count is computed automatically. Change it with minus and plus below.' }) '#8a8070' 11; $n.Margin = '0,4,0,0'; [void]$stack.Children.Add($n)
+  $n = New-Text $(if ($hand.Count) { 'You set the skeleton count yourself.' } else { 'The skeleton count is computed automatically. Change it with minus and plus below.' }) '#a09684' 11; $n.Margin = '0,4,0,0'; [void]$stack.Children.Add($n)
   if ($hand.Count) {
     $reset = New-Object Windows.Controls.Button -Property @{ Content = 'Auto'; FontSize = 11; Padding = '8,3'; HorizontalAlignment = 'Left'; Margin = '0,4,0,0' }
     $reset.ToolTip = 'Compute the skeleton count automatically again.'
@@ -796,7 +800,7 @@ function Add-AttackDps {
     [Windows.Controls.Grid]::SetColumnSpan($back, 2); Add-Cell $g $back 0 1
     [void]$top.Children.Add($g)
   }
-  if ($d.mode -ne 'full') { $n = New-Text 'Only your main skill is counted. Tick the skills you use together below to get a Full DPS.' '#8a8070' 11; $n.Margin = '0,8,0,0'; $n.TextWrapping = 'Wrap'; [void]$top.Children.Add($n) }
+  if ($d.mode -ne 'full') { $n = New-Text 'Only your main skill is counted. Tick the skills you use together below to get a Full DPS.' '#a09684' 11; $n.Margin = '0,8,0,0'; $n.TextWrapping = 'Wrap'; [void]$top.Children.Add($n) }
   [void]$ui.Body.Children.Add((New-Box $top))
   # choose which skills count in Full DPS (kept in the profile, nothing is changed in Path of Building)
   $pick = New-Object Windows.Controls.StackPanel
@@ -1002,7 +1006,7 @@ function Update-Passives($box) {
     Add-Cell $g $col 1
     [void]$box.Children.Add($g)
   }
-  if ($waiting) { $w = New-Text 'Computing the best according to Path of Building...' '#8a8070' 11; $w.Margin = '0,4,0,0'; [void]$box.Children.Add($w) }
+  if ($waiting) { $w = New-Text 'Computing the best according to Path of Building...' '#a09684' 11; $w.Margin = '0,4,0,0'; [void]$box.Children.Add($w) }
   elseif (-not $items.Count) { [void]$box.Children.Add((New-Text 'No passives to suggest right now.' '#c9c0ad' 12)) }
 }
 function Add-Passives {
@@ -1075,7 +1079,7 @@ function Show-Gear {
     Show-Gear
   })
   [void]$pics.Children.Add($add)
-  [void]$ui.Body.Children.Add((New-Object Windows.Controls.Expander -Property @{ Header = 'Picture from Maxroll'; Content = $pics; Foreground = (Get-Brush '#a09684'); Margin = '0,4,0,0' }))
+  [void]$ui.Body.Children.Add((New-Object Windows.Controls.Expander -Property @{ Header = 'PICTURE FROM MAXROLL'; Content = $pics; Foreground = (Get-Brush '#a09684'); Margin = '0,4,0,0' }))
 }
 
 # the last step whose level you have reached; after ascendancy never the very first
@@ -1146,7 +1150,7 @@ function New-CheckBoxList($item) {
   for ($i = 0; $i -lt $g.stats.Count; $i++) {
     $must = $g.stats[$i].StartsWith('* ')
     $mark = if ($hits[$i]) { [string][char]0x2713 } else { [string][char]0x2717 }
-    $color = if ($hits[$i]) { '#7fc97f' } elseif ($must) { '#e8766b' } else { '#6d6455' }
+    $color = if ($hits[$i]) { '#7fc97f' } elseif ($must) { '#e8766b' } else { '#a09684' }
     $row = New-Grid '22', '*'; $row.Margin = '0,3,0,0'
     Add-Cell $row (New-Text $mark $color 13 -Bold) 0
     Add-Cell $row (New-Text "$($i + 1).  $($g.stats[$i] -replace '^\* ', '')$(if ($must) { '   (required)' })" $color 13) 1
@@ -1440,7 +1444,7 @@ function Show-Change($parts) {
   $ui.LiveChange.Inlines.Clear()
   foreach ($c in @($parts | Where-Object { $_ })) {
     $run = New-Object Windows.Documents.Run "$($c.text)     "
-    $run.Foreground = Get-Brush $(if ($c.way -gt 0) { '#8fd48f' } elseif ($c.way -lt 0) { '#e8766b' } else { '#8a8070' })
+    $run.Foreground = Get-Brush $(if ($c.way -gt 0) { '#8fd48f' } elseif ($c.way -lt 0) { '#e8766b' } else { '#a09684' })
     [void]$ui.LiveChange.Inlines.Add($run)
   }
   $ui.LiveChange.Visibility = $(if ($ui.LiveChange.Inlines.Count) { 'Visible' } else { 'Collapsed' })
@@ -1448,7 +1452,7 @@ function Show-Change($parts) {
 # one line with what changed, one with when, and a bar that fills until the next check
 function Update-Live {
   $now = Get-Date
-  $grey = '#8a8070'
+  $grey = '#a09684'
   if (-not $script:profile) { $ui.Live.Text = ''; Show-Change @(); $ui.LiveBar.Visibility = 'Collapsed'; return }
   $when = if ($script:liveAt) { "Updated $(Format-Ago ($now - $script:liveAt))" } else { 'Not updated yet' }
   $color = $grey; $done = $null
@@ -1885,7 +1889,7 @@ function Add-GuideCheck($step) {
     if (-not $cats.Contains($f[2])) { $cats[$f[2]] = @() }
     $cats[$f[2]] += , @($f[1], $(if ($f[1] -eq 'none') { 'No guide chosen. Pick a guide for the character under Settings.' } else { $f[3] }))
   }
-  $look = @{ ok = @([string][char]0x2713, '#7fc97f', '#a09684'); todo = @([string][char]0x25CB, '#e8c46a', '#e8e0d0'); warn = @('!', '#e8766b', '#f0b4ad'); next = @([string][char]0x2192, '#8a8070', '#c9c0ad'); none = @('i', '#8a8070', '#c9c0ad') }
+  $look = @{ ok = @([string][char]0x2713, '#7fc97f', '#a09684'); todo = @([string][char]0x25CB, '#e8c46a', '#e8e0d0'); warn = @('!', '#e8766b', '#f0b4ad'); next = @([string][char]0x2192, '#a09684', '#c9c0ad'); none = @('i', '#a09684', '#c9c0ad') }
   if (-not $cats.Count) { return }
   $stack = New-Object Windows.Controls.StackPanel
   [void]$stack.Children.Add((New-Head 'TO DO' 'From your guide and your character'))
@@ -1900,7 +1904,7 @@ function Add-GuideCheck($step) {
       if ($main -match '^(.*?)\s*\((the guide has[^)]*)\)$') { $main = $Matches[1]; $quiet = $Matches[2].Substring(0, 1).ToUpper() + $Matches[2].Substring(1) }
       $colx = New-Object Windows.Controls.StackPanel
       [void]$colx.Children.Add((New-Text $main $style[2] 13))
-      if ($quiet) { [void]$colx.Children.Add((New-Text $quiet '#8a8070' 11)) }
+      if ($quiet) { [void]$colx.Children.Add((New-Text $quiet '#a09684' 11)) }
       Add-Cell $g $colx 1
       if ($n++ -lt 3) { [void]$stack.Children.Add($g) } else { [void]$more.Children.Add($g) }
     }
@@ -1963,8 +1967,10 @@ function Show-Start($problem) {
   [void]$stack.Children.Add((New-Step $false 'Pick your character' 'Fetch the characters and click the one you play.'))
   [void]$stack.Children.Add((New-Step ([bool]@((Get-Guides).Keys).Count) 'Guide (optional)' "Click ""Get guides (Maxroll)"" and download the guide's .build file (section ""Build File Export"", beta). Exile Compass notices the file in your Downloads folder and asks if you want to add it. Then you get the checklist."))
   $row = New-Object Windows.Controls.WrapPanel; $row.Margin = '0,12,0,0'
-  foreach ($b in @(@('Open PoB2', { & $openPob }), @('Get guides (Maxroll)', { Start-Process 'https://maxroll.gg/poe2/build-guides' }), @('Check again', { Show-Start }), @('Fetch my characters', { try { Get-Chars; Show-Start } catch { Show-Start $_.Exception.GetBaseException().Message } }))) {
+  # the next step's button first and bold
+  foreach ($b in @(@('Fetch my characters', { try { Get-Chars; Show-Start } catch { Show-Start $_.Exception.GetBaseException().Message } }), @('Open PoB2', { & $openPob }), @('Get guides (Maxroll)', { Start-Process 'https://maxroll.gg/poe2/build-guides' }), @('Check again', { Show-Start }))) {
     $btn = New-Object Windows.Controls.Button -Property @{ Content = $b[0]; Margin = '0,0,8,6'; Padding = '10,4' }
+    if ($b[0] -eq 'Fetch my characters') { $btn.FontWeight = 'Bold'; $btn.Padding = '14,6' }
     $btn.Add_Click($b[1])
     [void]$row.Children.Add($btn)
   }
@@ -2127,7 +2133,7 @@ function Add-Characters {
         $tone = if ($v -lt 30) { '#f0b4ad' } elseif ($v -lt 60) { '#f0c890' } else { '#e8e0a0' }
         [void]$col.Children.Add((New-Text "$($st[1]) resistance $v %" $tone 11 -Bold))
       }
-    } else { [void]$col.Children.Add((New-Text 'Not opened yet' '#8a8070' 11)) }
+    } else { [void]$col.Children.Add((New-Text 'Not opened yet' '#a09684' 11)) }
     Add-Cell $g $col 0
     $btn = New-Object Windows.Controls.Button -Property @{ Content = $(if ($n -eq $script:profile) { 'Open' } else { 'Switch' }); Tag = $n; Padding = '10,3'; VerticalAlignment = 'Center'; Margin = '8,0,0,0' }
     $btn.IsEnabled = $n -ne $script:profile
@@ -2146,7 +2152,7 @@ function Show-Home {
   [void]$ui.Body.Children.Add((New-TileRow @((Get-Character).res | ForEach-Object {
     $v = [int]($_[1] -split '\|')[0]
     $sub = if ($_[0] -eq 'Chaos') { ' ' } elseif ($v -lt 75) { "$(75 - $v) to go" } else { 'capped' }
-    New-Tile "$($_[0]) res" "$v%" @{ Fire = '#f09060'; Cold = '#80b8f0'; Lightning = '#f0e080'; Chaos = '#c090e8' }[$_[0]] $sub
+    New-Tile "$($_[0]) res" "$v%" @{ Fire = '#f09060'; Cold = '#80b8f0'; Lightning = '#f0e080'; Chaos = '#c090e8' }[$_[0]] $sub $(if ($_[0] -ne 'Chaos' -and $v -lt 30) { '#e8766b' } elseif ($_[0] -ne 'Chaos' -and $v -lt 60) { '#f0c890' } else { '#a09684' })
   })))
   $stack = New-Object Windows.Controls.StackPanel
   [void]$stack.Children.Add((New-Head 'NEXT STEPS' 'The most useful things to do right now'))

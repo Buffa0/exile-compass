@@ -624,6 +624,14 @@ local function compareSlot(item, slot)
       if need > have then out[#out + 1] = row("WARN", "Cannot equip it: requires " .. need .. " " .. a[3] .. ", you have " .. have .. ".") end
     end
   end
+  -- a resistance that falls far below the cap is a real cost, even when survivability barely moves
+  for _, k in ipairs({ { "FireResist", "Fire" }, { "ColdResist", "Cold" }, { "LightningResist", "Lightning" } }) do
+    local had, has = math.floor((base[k[1]] or 0) + 0.5), math.floor((with[k[1]] or 0) + 0.5)
+    if has <= had - 10 and has < 75 then
+      if verdict == "take" or verdict == "same" then verdict = "mixed" end
+      out[#out + 1] = row("WARN", k[2] .. " resistance falls from " .. had .. " % to " .. has .. " %.")
+    end
+  end
   out[#out + 1] = row("VERDICT", verdict, round(dmg), round(ehp), round(move))
   local newMin, oldMin = minionLevels(item), minionLevels(worn)
   if newMin > oldMin then out[#out + 1] = row("TAG", "good", "+" .. newMin .. " minion skills." .. (mn >= 2 and "" or " Keep it for the switch to minions, even if it does not help now."))
@@ -834,7 +842,12 @@ function Advise(args)
           local tier = supportTier(sup)
           parts[#parts + 1] = sup .. (tier ~= "" and " (level " .. tier .. ")" or "")
         end
-        add("todo", "Skills", label .. ": add " .. table.concat(parts, ", ") .. " (the guide has " .. #support .. " supports, you have " .. (#g.names - 1) .. ")")
+        local extra, listed = {}, {}
+        for _, sup in ipairs(support) do listed[supportBase(sup)] = true end
+        for i = 2, #g.names do if not listed[supportBase(g.names[i])] then extra[#extra + 1] = g.names[i] end end
+        add("todo", "Skills", label .. ": add " .. table.concat(parts, ", ") .. (#extra > 0 and (#g.names - 1 >= #support)
+          and (" in place of " .. table.concat(extra, ", ") .. ", which the guide does not use")
+          or (" (the guide has " .. #support .. " supports, you have " .. (#g.names - 1) .. ")")))
       else add("ok", "Skills", label) end
     else
     if not g then
@@ -1331,7 +1344,7 @@ function NextUp(step)
       if ehp >= 1 then gives[#gives + 1] = math.floor(ehp + 0.5) .. " % survivability" end
       if dmg >= 1 then gives[#gives + 1] = math.floor(dmg + 0.5) .. " % damage" end
       if move >= 1 then gives[#gives + 1] = math.floor(move + 0.5) .. " % movement speed" end
-      why[1] = #gives > 0 and ("now gives " .. table.concat(gives, ", ")) or "gives almost nothing"
+      why[1] = #gives > 0 and ("the one you wear gives you " .. table.concat(gives, ", ")) or "the one you wear gives you almost nothing"
       score = math.max(0, 5 - value)
       local need = it.requirements and it.requirements.level or 0
       local data1 = it.weaponData and it.weaponData[1]

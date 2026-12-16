@@ -58,6 +58,7 @@ Assert-NoLines 'No warnings about nodes missing from the tree' $adv 'not found i
 Assert-Lines 'Wild Protector is taken' $adv '^ADVICE\tok\tAscendancy\tWild Protector'
 Assert-Lines 'The Natural Order is taken' $adv '^ADVICE\tok\tAscendancy\tThe Natural Order'
 Assert-Lines 'Upcoming changes are shown with level' $adv '^ADVICE\tnext\tNext up\t.*\(from level \d+\)'
+Assert-NoLines 'A full group says which support to swap, not the same count twice' $adv 'the guide has (\d+) supports, you have \1\)'
 $none = Invoke-App 'Advise' 'Campaign Minions|1|'
 Assert-Lines 'Without a guide: one "none" line' $none '^ADVICE\tnone\t'
 Assert-NoLines 'Without a guide: no skill advice' $none '^ADVICE\t\w+\tSkills\t'
