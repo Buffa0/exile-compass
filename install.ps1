@@ -14,7 +14,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Owner = 'Buffa0'; $Repo = 'exile-compass'; $Branch = 'main'
-$files = 'gearvag.ps1', 'engine.lua', 'tema.ps1', 'update.ps1', 'version.txt'
+$files = 'gearvag.ps1', 'engine.lua', 'tema.ps1', 'update.ps1', 'version.txt', 'assets\exile-compass.ico'
 $pobRepo = 'PathOfBuildingCommunity/PathOfBuilding-PoE2'
 
 function Install-Pob {
@@ -73,16 +73,22 @@ try {
   if (Test-Path (Join-Path $Dest 'gearvag.ps1')) {
     $old = Join-Path $Dest "version-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
     [void](New-Item -ItemType Directory $old)
-    foreach ($f in $files) { if (Test-Path (Join-Path $Dest $f)) { Copy-Item (Join-Path $Dest $f) $old } }
+    foreach ($f in $files) {
+      if (Test-Path (Join-Path $Dest $f)) {
+        [void](New-Item -ItemType Directory -Force (Split-Path (Join-Path $old $f)))
+        Copy-Item (Join-Path $Dest $f) (Join-Path $old $f)
+      }
+    }
   }
   foreach ($f in $files) {
-    Copy-Item (Join-Path $src $f) $Dest -Force
+    [void](New-Item -ItemType Directory -Force (Split-Path (Join-Path $Dest $f)))
+    Copy-Item (Join-Path $src $f) (Join-Path $Dest $f) -Force
     Unblock-File (Join-Path $Dest $f)
   }
   $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $ShortcutDir 'Exile Compass.lnk'))
   # conhost --headless: Windows Terminal otherwise shows an extra console window even with -WindowStyle Hidden
   $link.TargetPath = "$env:SystemRoot\System32\conhost.exe"
-  $link.IconLocation = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe,0"
+  $link.IconLocation = "$(Join-Path $Dest 'assets\exile-compass.ico'),0"
   $link.Arguments = "--headless powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File `"$(Join-Path $Dest 'gearvag.ps1')`""
   $link.WorkingDirectory = $Dest
   $link.Save()

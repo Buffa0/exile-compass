@@ -234,6 +234,45 @@ Add-Type -Namespace Gv -Name Clip -MemberDefinition '[System.Runtime.InteropServ
 </Window>
 "@
 $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+# our own icon and name in the title bar and taskbar; without this Windows shows the program as PowerShell
+$iconFile = Join-Path $PSScriptRoot 'assets\exile-compass.ico'
+if (Test-Path -LiteralPath $iconFile) { try { $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri]$iconFile) } catch {} }
+try {
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace Gv {
+  public static class Taskbar {
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] struct Key { public Guid Id; public uint Pid; }
+    [StructLayout(LayoutKind.Sequential)] struct Value { public ushort Type; public ushort A, B, C; public IntPtr Text; public IntPtr Rest; }
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IStore { void GetCount(out uint n); void GetAt(uint i, out Key k); void GetValue(ref Key k, out Value v); void SetValue(ref Key k, ref Value v); void Commit(); }
+    [DllImport("shell32.dll", PreserveSig = false)] static extern void SHGetPropertyStoreForWindow(IntPtr window, ref Guid iid, out IStore store);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SetCurrentProcessExplicitAppUserModelID(string id);
+    static void Set(IStore s, uint pid, string text) {
+      Key k = new Key(); k.Id = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"); k.Pid = pid;
+      Value v = new Value(); v.Type = 31; v.Text = Marshal.StringToCoTaskMemUni(text);
+      try { s.SetValue(ref k, ref v); } finally { Marshal.FreeCoTaskMem(v.Text); }
+    }
+    public static void SetProcess(string id) { SetCurrentProcessExplicitAppUserModelID(id); }
+    // 2 = the command a pinned button runs, 3 = its icon, 4 = its name, 5 = the program id (written last)
+    public static void SetWindow(IntPtr window, string id, string name, string command, string icon) {
+      Guid iid = typeof(IStore).GUID; IStore s;
+      SHGetPropertyStoreForWindow(window, ref iid, out s);
+      try { Set(s, 2, command); if (icon != "") Set(s, 3, icon); Set(s, 4, name); Set(s, 5, id); s.Commit(); } finally { Marshal.ReleaseComObject(s); }
+    }
+  }
+}
+'@
+  [Gv.Taskbar]::SetProcess('Buffa0.ExileCompass')
+  $win.Add_SourceInitialized({
+    try {
+      $cmd = "`"$env:SystemRoot\System32\conhost.exe`" --headless powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+      $ico = if (Test-Path -LiteralPath $iconFile) { "$iconFile,0" } else { '' }
+      [Gv.Taskbar]::SetWindow((New-Object Windows.Interop.WindowInteropHelper $win).Handle, 'Buffa0.ExileCompass', 'Exile Compass', $cmd, $ico)
+    } catch { Write-Log "taskbar name: $($_.Exception.Message)" }
+  })
+} catch {}
 $ui = @{}; foreach ($n in 'Step','ToastPos','Toast','Hide','Prof','Guide','AddGuide','NewRow','NewText','NewHere','NewChar','NewMake','NewFetch','Follow','TabItem','TabChar','TabGear','Alert','AlertText','AlertOpen','Auto','Sync','OpenPob','Title','SyncInfo','Chips','Root','Head','Sub','Act','Q1','Q2','Q3','Body','Author','ShowWelcome','OnTop','SoundOn','CheckUpd','VerText','Live','UpdBar','UpdText','UpdNow','UpdLater') { $ui[$n] = $win.FindName($n) }
 $ui.ShowWelcome.Add_Click({ Remove-Item -LiteralPath $welcomeFile -ErrorAction SilentlyContinue; Open-View { Show-Latest } })
 $ui.Author.Add_RequestNavigate({ param($s, $e) Start-Process 'https://github.com/Buffa0'; $e.Handled = $true })
@@ -1976,7 +2015,7 @@ function Update-Jobs {
   if (-not $script:updJob) {
     if ($ui.CheckUpd.IsChecked -and (Get-Date) -ge $script:updNext) {
       $script:updNext = (Get-Date).AddHours(24); $script:updKind = 'check'
-      $script:updJob = Start-Job -ArgumentList $updFile, $updateBase -ScriptBlock { param($f, $u) . $f; Get-LatestVersion $u }
+      $script:updJob = Start-Job -ArgumentList $updFile, $updateBase, $PSScriptRoot -ScriptBlock { param($f, $u, $d) . $f; Get-MissingIcon $u $d; Get-LatestVersion $u }
     }
     return
   }

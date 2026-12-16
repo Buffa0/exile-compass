@@ -180,6 +180,8 @@ Remove-Item "$settings*" -Force -ErrorAction SilentlyContinue
 $srv = Join-Path $env:TEMP "gv-update-srv-$(Get-Random)"; $app = Join-Path $env:TEMP "gv-update-app-$(Get-Random)"
 New-Item -ItemType Directory -Force $srv, $app | Out-Null
 foreach ($f in 'gearvag.ps1', 'engine.lua', 'tema.ps1', 'update.ps1') { Set-Content (Join-Path $srv $f) "# new version of $f, long enough to count" }
+New-Item -ItemType Directory -Force (Join-Path $srv 'assets') | Out-Null
+$ico = [byte[]](0, 0, 1, 0, 1, 0) + [byte[]](1..40); [IO.File]::WriteAllBytes((Join-Path $srv 'assets\exile-compass.ico'), $ico)
 Set-Content (Join-Path $srv 'version.txt') '9.9.9'
 foreach ($f in 'gearvag.ps1', 'engine.lua', 'tema.ps1', 'update.ps1', 'version.txt') { Set-Content (Join-Path $app $f) "OLD $f" }
 Set-Content (Join-Path $app 'antal.txt') 'keep me'
@@ -210,9 +212,22 @@ $broke = try { Install-Update $base $app; 'installed' } catch { 'refused' }
 Assert-True 'A broken download is refused' ($broke -eq 'refused')
 Assert-True 'A refused update leaves the old program alone' ((Get-Content (Join-Path $app 'gearvag.ps1') -Raw) -match 'OLD gearvag.ps1')
 Set-Content (Join-Path $srv 'gearvag.ps1') "# new version of gearvag.ps1, long enough to count"
+# an icon file that is not an icon is refused like any other broken file
+Set-Content (Join-Path $srv 'assets\exile-compass.ico') '<html>not an icon, only a web page</html>'
+$broke = try { Install-Update $base $app; 'installed' } catch { 'refused' }
+Assert-True 'A broken icon is refused' ($broke -eq 'refused' -and (Get-Content (Join-Path $app 'engine.lua') -Raw) -match 'OLD engine.lua')
+$bad = try { Get-MissingIcon $base $app; 'no error' } catch { "$_" }
+Assert-True 'A broken icon is not saved on its own either' ($bad -eq 'no error' -and -not (Test-Path (Join-Path $app 'assets\exile-compass.ico')))
+[IO.File]::WriteAllBytes((Join-Path $srv 'assets\exile-compass.ico'), $ico)
 Assert-True 'A good download installs' ((Install-Update $base $app) -eq 'ok')
 Assert-True 'The program files are replaced' ((Get-Content (Join-Path $app 'engine.lua') -Raw) -match 'new version of engine.lua')
 Assert-True 'The old files are kept in a backup' ((Get-Content (Join-Path $app 'update-backup\before-9.9.9\engine.lua') -Raw) -match 'OLD engine.lua')
+$icoApp = Join-Path $app 'assets\exile-compass.ico'
+Assert-True 'The update brings the icon' ((Test-Path $icoApp) -and (Get-Item $icoApp).Length -eq $ico.Length)
+# the updater in 1.2.0 does not know about the icon, so the program fetches it when it is missing
+Remove-Item (Join-Path $app 'assets') -Recurse -Force -ErrorAction SilentlyContinue
+try { Get-MissingIcon $base $app } catch { }
+Assert-True 'A missing icon is fetched' ((Test-Path $icoApp) -and (Get-Item $icoApp).Length -eq $ico.Length)
 Assert-True 'Your own files are not touched' ((Get-Content (Join-Path $app 'antal.txt') -Raw) -match 'keep me')
 Stop-Job $usrv; Remove-Job $usrv -Force
 Remove-Item $srv, $app -Recurse -Force -ErrorAction SilentlyContinue
