@@ -1429,7 +1429,7 @@ function Add-History {
     $f = $line -split "`t"
     if ($f.Count -lt 6) { continue }
     $head = New-Object Windows.Controls.TextBlock -Property @{ FontSize = 12; FontWeight = 'Bold'; TextWrapping = 'Wrap'; Margin = '0,8,0,0' }
-    $when = New-Object Windows.Documents.Run "$(($f[0] -split ' ')[-1])   "; $when.Foreground = Get-Brush '#9a907e'
+    $when = New-Object Windows.Documents.Run "$($f[0] -replace "^$((Get-Date).ToString('yyyy-MM-dd')) ", '')   "; $when.Foreground = Get-Brush '#9a907e'
     $head.Inlines.Add($when); $head.Inlines.Add((New-HistoryRun 'DPS' $f[1] $f[2])); $head.Inlines.Add((New-HistoryRun 'Def' $f[3] $f[4]))
     [void]$stack.Children.Add($head)
     [void]$stack.Children.Add((New-Text $(if ($f[5]) { $f[5] } else { 'No details' }) '#e8e0d0' 12))

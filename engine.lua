@@ -1536,9 +1536,9 @@ function Snapshot(b)
     local it = tab.slots[slot] and tab.items[tab.slots[slot].selItemId]
     s.items[slot] = it and (it.title or it.name) or nil
   end
-  for _, node in pairs(b.spec.allocNodes) do if node.dn then s.nodes[node.dn] = true end end
+  for _, node in pairs(b.spec.allocNodes) do if node.dn then s.nodes[node.dn] = (s.nodes[node.dn] or 0) + 1 end end
   for _, group in ipairs(b.skillsTab.socketGroupList) do
-    for _, gem in ipairs(group.gemList) do local n = gemName(gem); if n then s.gems[n] = true end end
+    for _, gem in ipairs(group.gemList) do local n = gemName(gem); if n then s.gems[n] = (s.gems[n] or 0) + 1 end end
   end
   return s
 end
@@ -1551,8 +1551,9 @@ function Changes(a, b)
   end
   local function diff(label, x, y)
     local list = {}
-    for k in pairs(y) do if not x[k] then list[#list + 1] = "+" .. k end end
-    for k in pairs(x) do if not y[k] then list[#list + 1] = "-" .. k end end
+    -- counted, since small passives share a name (Attribute)
+    for k, n in pairs(y) do if n > (x[k] or 0) then list[#list + 1] = "+" .. k end end
+    for k, n in pairs(x) do if n > (y[k] or 0) then list[#list + 1] = "-" .. k end end
     table.sort(list)
     if #list > 0 then out[#out + 1] = label .. ": " .. table.concat(list, ", ") end
   end
