@@ -434,7 +434,7 @@ function Get-Advice($step) {
 }
 # the heavy parts run on their own thread; these timers only start them and pick up the answers.
 # gen goes up when the character or the counts change, so an answer for the old one is thrown away
-$script:gen = 0; $script:warmJob = $null; $script:powerJob = $null
+$script:gen = 0; $script:warmJob = $null; $script:powerJob = $null; $script:cmpJob = $null
 $script:warm = New-Object Windows.Threading.DispatcherTimer
 $script:warm.Interval = [TimeSpan]::FromMilliseconds(250)
 $script:warm.Add_Tick({
@@ -1805,7 +1805,7 @@ function ConvertTo-TradeLink($league, $query) {
 function Get-PriceUrl($item) {
   $leagueFile = Join-Path $script:pdir 'liga.txt'
   if (-not (Test-Path $leagueFile)) { return $null }
-  $rows = @([Lua]::Call('PriceQuery', $item) -split "`n")
+  $rows = @((Invoke-Engine 'PriceQuery' $item) -split "`n")
   $head = $rows[0] -split "`t"
   if ($head[0] -ne 'PRICE') { return $null }
   $query = @{ status = @{ option = 'securable' }; stats = @(@{ type = 'and'; filters = @() }) }
@@ -2277,7 +2277,20 @@ $timer.Add_Tick({
   try { Update-Live } catch {}
   try { Update-Downloads } catch { Write-Log "downloads: $($_.Exception.Message)" }
   Update-View
-  if ($new) { try { $answer = (Invoke-Engine 'Compare' $script:item); Show-Result $answer; if ($ui.Toast.IsChecked) { Show-Toast $answer }; if ($ui.SoundOn.IsChecked -and (Get-Quick $answer).loud) { [System.Media.SystemSounds]::Exclamation.Play() }; Write-Log "showing item: $(($script:item -split "`n")[2].Trim())" } catch { Write-Log "error: $($_.Exception.Message)"; Show-Message "Something went wrong:`n$($_.Exception.Message)" } }
+  # a copied item is worked out on the engine's thread (Compare, then the price search), so the window keeps answering
+  if ($new) { $script:cmpJob = [Lua]::Begin('Compare', $script:item, $script:gen) }
+  $j = $script:cmpJob
+  if ($j -and $j.Done) {
+    $script:cmpJob = $null
+    if ($j.Arg -eq $script:item) {
+      # an answer for an older character is not kept; then Show-Result works it out again
+      if (-not $j.Error -and $j.Gen -eq $script:gen) { $script:cache["$($j.Fn)`n$($j.Arg)"] = $j.Result }
+      if ($j.Fn -eq 'Compare' -and -not $j.Error) { $script:cmpJob = [Lua]::Begin('PriceQuery', $j.Arg, $script:gen) }
+      else {
+        try { if ($j.Error -and $j.Fn -eq 'Compare') { throw $j.Error }; $answer = (Invoke-Engine 'Compare' $script:item); Show-Result $answer; if ($ui.Toast.IsChecked) { Show-Toast $answer }; if ($ui.SoundOn.IsChecked -and (Get-Quick $answer).loud) { [System.Media.SystemSounds]::Exclamation.Play() }; Write-Log "showing item: $(($script:item -split "`n")[2].Trim())" } catch { Write-Log "error: $($_.Exception.Message)"; Show-Message "Something went wrong:`n$($_.Exception.Message)" } }
+      }
+    }
+  }
 })
 $win.Add_Loaded({ $timer.Start() })
 # GV_PERF=1: writes slow engine calls and every time the window stopped answering to gearvag.log
