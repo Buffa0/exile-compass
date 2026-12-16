@@ -329,12 +329,16 @@ function Sync(args)
   mainObject.main:SetMode("BUILD", false, "Gearvag", old)
   runCallback("OnFrame"); runCallback("OnFrame")
   build = mainObject.main.modes["BUILD"]
+  local okBefore, before = pcall(Snapshot, build)
   build.importTab:ImportPassiveTreeAndJewels(char)
   build.importTab:ImportItemsAndSkills(char)
   -- PoB's import guesses the act wrong here, so the chosen act applies
   build.configTab.input.resistancePenalty = tonumber(penalty)
   build.configTab:BuildModList()
   recalc(); recalc()
+  -- a change list that cannot be made must not stop the sync
+  local ok, changes = pcall(function() return Changes(before, Snapshot(build)) end)
+  lastChanges = okBefore and ok and changes or ""
   local xml = assert(build:SaveDB(file), "PoB could not create the build file.")
 
   if old then local bak = assert(io.open(file .. ".bak", "w")); bak:write(old); bak:close() end
@@ -1524,4 +1528,38 @@ function Compare(text)
   end
   return table.concat(out, "\n")
 end
+-- what a character has, to tell what a sync changed
+function Snapshot(b)
+  local s = { level = b.characterLevel, items = {}, nodes = {}, gems = {} }
+  local tab = b.itemsTab
+  for _, slot in ipairs(SLOTS) do
+    local it = tab.slots[slot] and tab.items[tab.slots[slot].selItemId]
+    s.items[slot] = it and (it.title or it.name) or nil
+  end
+  for _, node in pairs(b.spec.allocNodes) do if node.dn then s.nodes[node.dn] = true end end
+  for _, group in ipairs(b.skillsTab.socketGroupList) do
+    for _, gem in ipairs(group.gemList) do local n = gemName(gem); if n then s.gems[n] = true end end
+  end
+  return s
+end
+-- "Gloves: Torment Hold; Passives: +Bond of the Viper; Gems: +Rage III", sorted so the same change reads the same
+function Changes(a, b)
+  local out = {}
+  if b.level ~= a.level then out[#out + 1] = "Level " .. b.level end
+  for _, slot in ipairs(SLOTS) do
+    if b.items[slot] ~= a.items[slot] then out[#out + 1] = slot .. ": " .. (b.items[slot] or "removed") end
+  end
+  local function diff(label, x, y)
+    local list = {}
+    for k in pairs(y) do if not x[k] then list[#list + 1] = "+" .. k end end
+    for k in pairs(x) do if not y[k] then list[#list + 1] = "-" .. k end end
+    table.sort(list)
+    if #list > 0 then out[#out + 1] = label .. ": " .. table.concat(list, ", ") end
+  end
+  diff("Passives", a.nodes, b.nodes)
+  diff("Gems", a.gems, b.gems)
+  return table.concat(out, "; ")
+end
+-- what the last sync changed
+function LastChanges() return lastChanges or "" end
 return "ok"

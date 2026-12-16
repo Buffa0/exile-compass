@@ -1405,6 +1405,37 @@ function Format-Change($name, $old, $new) {
   $n = if ($p -lt 0.5) { '<1' } else { '{0:N0}' -f $p }
   @{ text = "$name $([char]$(if ($way -gt 0) { 0x25B2 } else { 0x25BC })) $n %"; way = $way }
 }
+# one line per sync that moved DPS or Def, with what the sync changed, in the profile's historik.txt
+function Save-History($oldDps, $newDps, $oldEhp, $newEhp) {
+  if (-not @($script:liveWhat | Where-Object { $_ -and $_.way }).Count) { return }
+  $what = try { [Lua]::Call('LastChanges', '') } catch { '' }
+  try { Add-Content -LiteralPath (Join-Path $script:pdir 'historik.txt') -Value (@((Get-Date).ToString('yyyy-MM-dd HH:mm'), $oldDps, $newDps, $oldEhp, $newEhp, $what) -join "`t") -Encoding UTF8 } catch {}
+}
+# "DPS 13,200 -> 14,260 (up 8 %)" as a coloured run
+function New-HistoryRun($name, $old, $new) {
+  $c = Format-Change $name ([double]$old) ([double]$new)
+  if (-not $c) { $run = New-Object Windows.Documents.Run "$name -     "; $run.Foreground = Get-Brush '#9a907e'; return $run }
+  $run = New-Object Windows.Documents.Run ("$name {0:N0} $([char]0x2192) {1:N0}  {2}     " -f [double]$old, [double]$new, ($c.text -replace '^\S+ ', ''))
+  $run.Foreground = Get-Brush $(if ($c.way -gt 0) { '#8fd48f' } elseif ($c.way -lt 0) { '#e8766b' } else { '#9a907e' })
+  $run
+}
+function Add-History {
+  $lines = @(Get-Content -LiteralPath (Join-Path $script:pdir 'historik.txt') -Encoding UTF8 -Tail 15 -ErrorAction SilentlyContinue)
+  if (-not $lines.Count) { return }
+  [array]::Reverse($lines)
+  $stack = New-Object Windows.Controls.StackPanel
+  [void]$stack.Children.Add((New-Text 'Every sync that changed your DPS or Def, newest first.' '#9a907e' 11))
+  foreach ($line in $lines) {
+    $f = $line -split "`t"
+    if ($f.Count -lt 6) { continue }
+    $head = New-Object Windows.Controls.TextBlock -Property @{ FontSize = 12; FontWeight = 'Bold'; TextWrapping = 'Wrap'; Margin = '0,8,0,0' }
+    $when = New-Object Windows.Documents.Run "$(($f[0] -split ' ')[-1])   "; $when.Foreground = Get-Brush '#9a907e'
+    $head.Inlines.Add($when); $head.Inlines.Add((New-HistoryRun 'DPS' $f[1] $f[2])); $head.Inlines.Add((New-HistoryRun 'Def' $f[3] $f[4]))
+    [void]$stack.Children.Add($head)
+    [void]$stack.Children.Add((New-Text $(if ($f[5]) { $f[5] } else { 'No details' }) '#e8e0d0' 12))
+  }
+  [void]$ui.Body.Children.Add((New-Fold 'HISTORY' (New-Box $stack)))
+}
 function Show-Change($parts) {
   $ui.LiveChange.Inlines.Clear()
   foreach ($c in @($parts | Where-Object { $_ })) {
@@ -1454,6 +1485,7 @@ function Invoke-LiveSync($why) {
       $newDps = $null; try { $newDps = Get-TotalDps } catch {}
       $newEhp = $null; try { $newEhp = [double][Lua]::Call('Ehp', '') } catch {}
       $script:liveWhat = @((Format-Change 'DPS' $oldDps $newDps), (Format-Change 'Def' $oldEhp $newEhp))
+      Save-History $oldDps $newDps $oldEhp $newEhp
     } else {
       $script:liveWhat = @(@{ text = 'DPS and Def unchanged'; way = 0 })
       $ui.SyncInfo.Text = ($ui.SyncInfo.Text -replace 'synced .*$', "synced $($script:liveAt.ToString('HH:mm:ss'))")
@@ -2125,6 +2157,7 @@ function Show-Home {
   [void]$ui.Body.Children.Add((New-Box $stack '#27210f' '#d8b26a'))
   $dps = Get-TotalDps
   if ($dps) { $row = New-TileRow @((New-Tile 'Total DPS' ('{0:N0}' -f $dps) '#ffdd92' '')); $row.Margin = '-3,6,-3,4'; [void]$ui.Body.Children.Add($row) }
+  Add-History
   $cmp = New-Object Windows.Controls.StackPanel
   [void]$cmp.Children.Add((New-Text 'COMPARE AN ITEM' '#d8b26a' 12 -Bold))
   $t1 = New-Text 'Found an item? Hover over it in the game and press Ctrl+C. This window then shows what it would change: damage, survivability, resistances.' '#e8e0d0' 13; $t1.TextWrapping = 'Wrap'; $t1.Margin = '0,4,0,0'; [void]$cmp.Children.Add($t1)
